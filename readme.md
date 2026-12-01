@@ -10,3 +10,24 @@
     Stable-Baselines3 parece la parte mas facil, dice Iñigo que literalmente seguir un tutorial y listo
     Trabajo libre (se pueden mergear grupos si quedamos pocos): En la parte de explicar que hemos hecho, vender el pescado
     Individual contribution report: Cuidado con decir que todos hemos hecho lo mismo (si es mentira), que luego en las entrevistas penaliza a todos
+
+## Deadlines
+    - [ ] ⚡ Requerimiento minimo: n-step + double Q-learnign + Dueling network (11-12)
+        - [ ] Implementacion
+        - [ ] Informe
+    - [ ] 🔹 Prioritized experience replay (18-12)
+        - [ ] Implementacion
+        - [ ] Informe
+    - [ ] 🔹 Put every method together: Deep QN + dueling + Double QL + PER (18-12)
+        - [ ] Implementacion
+        - [ ] Informe
+    - [ ] 🔹 Testing Stable-Baselines3 (18-12)
+        - [ ] Implementacion
+        - [ ] Informe
+    - [ ] ☕ Free extra (28-12)
+        - [ ] Implementacion
+        - [ ] Informe
+
+## Hyperparameters
+    - Prioritized Experience Replay:
+        kappa = 0.6, beta = 0.4
