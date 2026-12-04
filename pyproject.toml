@@ -1,0 +1,17 @@
+[project]
+name = "atai-final-project"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "gymnasium[classic-control]",
+    "ipykernel",
+    "matplotlib",
+    "moviepy",
+    "numpy",
+    "stable-baselines3",
+    "torch",
+]
+
+[tool.uv]
+# La caché de uv está en C: y el proyecto en F:, así que no se pueden crear hardlinks
+link-mode = "copy"

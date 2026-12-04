@@ -1,3 +1,25 @@
+## Puesta en marcha
+
+1. Instala [uv](https://docs.astral.sh/uv/getting-started/installation/) (en Windows, desde PowerShell) y abre una terminal nueva:
+    ```powershell
+    powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+    ```
+2. Desde la raíz del repo, crea el entorno y registra el kernel de Jupyter:
+    ```powershell
+    uv sync
+    uv run ipython kernel install --user --env VIRTUAL_ENV "$PWD/.venv" --name=atai
+    ```
+3. En VS Code, abre un notebook y elige *Select Kernel* → *Jupyter Kernel* → **atai** (si no aparece, recarga la ventana).
+
+| Quiero... | Comando |
+|---|---|
+| Añadir una librería | `uv add nombre` |
+| Quitar una librería | `uv remove nombre` |
+| Actualizar mi entorno tras un `git pull` | `uv sync` |
+| Borrar el kernel | `uvx --from jupyter-client jupyter-kernelspec uninstall atai` |
+
+Si mueves o renombras la carpeta del proyecto, repite el paso 2.
+
 ## Requisitos
     Ultimo: No basta con coger un nuevo entorno y copiar-pegar, hay que hacer algo de curro. Lo mas chulo es implementar un metodo nuevo
 
