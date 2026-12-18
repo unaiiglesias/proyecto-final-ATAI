@@ -20,6 +20,18 @@
 
 Si mueves o renombras la carpeta del proyecto, repite el paso 2.
 
+## Experimentos
+
+`src/benchmark/benchmark.py` entrena cada variante con varias semillas y compara los resultados. Los agentes son copias de las clases de los notebooks y estan en src/benchmark/agents.py: al cambiar un notebook, hay qeu copiar tambien el cambio ahi. Para añadir una variante, copiar su clase en `agents.py` y aladir a `VARIANTS` en `benchmark.py`.
+
+| Para hacer | Comando |
+|---|---|
+| Lanzar todas las variantes, 10 semillas | `uv run python src/benchmark/benchmark.py run` |
+| Lanzar solo algunas | `uv run python src/benchmark/benchmark.py run baseline rainbow` |
+| Regenerar la tabla y la gráfica | `uv run python src/benchmark/benchmark.py report` |
+
+Cada ejecución se guarda en `results/<entorno>_<frames>frames/<variante>/seed_N.json` en cuanto termina, y las ya guardadas no se repiten (salvo con `--force`), así que se puede interrumpir y relanzar. La tabla y la gráfica quedan en `comparison.txt` y `comparison.png` en la misma carpeta. Opciones: `--env` (por defecto `CartPole-v1`), `--seeds`, `--frames` (por defecto 25000), `--jobs`, `--force`.
+
 ## Requisitos
     Ultimo: No basta con coger un nuevo entorno y copiar-pegar, hay que hacer algo de curro. Lo mas chulo es implementar un metodo nuevo
 
