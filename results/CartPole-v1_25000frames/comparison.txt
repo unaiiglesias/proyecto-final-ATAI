@@ -1,0 +1,18 @@
+CartPole-v1_25000frames  (solved = return >= 475.0)
+
+variant     seeds   test mean ± std  worst seed  solved  train avg  last 100 ep    solved@frame   time
+baseline       10      440.9 ± 88.1       231.7    6/10      193.5        228.7    20836 (3/10)    24s
+n-step         10      455.8 ± 67.2       303.5    6/10      259.9        264.9   12182 (10/10)    25s
+double         10     351.5 ± 120.4       193.8    2/10      174.8        217.9    18068 (4/10)    25s
+dueling        10      426.5 ± 96.5       241.0    5/10      195.2        223.1    15536 (4/10)    38s
+per            10     389.5 ± 111.6       234.9    5/10      190.4        230.5    16898 (1/10)    28s
+rainbow        10      476.2 ± 71.2       262.5    9/10      278.9        281.1   11264 (10/10)    38s
+
+           seeds: number of runs
+ test mean ± std: test score (mean of 100 episodes), mean and std over seeds
+      worst seed: lowest test score of any seed
+          solved: seeds whose test score reaches the env's reward_threshold
+       train avg: average return over all training episodes: higher = learned sooner
+     last 100 ep: average return of the last 100 training episodes
+    solved@frame: median frame at which the training return (10-episode average) first reached the threshold, and in how many seeds it did
+            time: average training time per run
