@@ -1,0 +1,616 @@
+    \documentclass{article}
+    \usepackage{graphicx}         % Required for inserting images
+    \usepackage{amsmath, amssymb} % Required for math environments and symbols
+    \usepackage{listings}         % Required for formatted code blocks
+    \usepackage{float}
+    \usepackage[htt]{hyphenat}   % Allows hyphenating long \texttt names
+    \emergencystretch=2em
+
+    \lstset{
+        language=Python,
+        basicstyle=\ttfamily\small,
+        breaklines=true,
+        frame=single,
+        keepspaces=true,
+        showstringspaces=false,
+        columns=flexible
+    }
+
+    \title{Improving DQN into Rainbow on Gymnasium RL Environments}
+    \author{Unai Iglesias, Unai Dorronsoro, and Martin del Rey}
+    \date{December 2026}
+
+    \begin{document}
+
+    \maketitle
+
+    \section{Introduction}
+
+    \subsection{Objective}
+    This project puts into practice several improvements over the Deep Q-Learning (DQN) method, initially aiming to boost performance on CartPole and later scaling up to MinAtar's Breakout (see Section~\ref{sec:future-work}). Our main goal is to evaluate how each of the Rainbow extensions described below affects standard DQN, both individually and when combined.
+
+    \section{The Problem}
+    We started with the CartPole problem, where a pole is attached by an unactuated joint to a cart moving along a track. The goal is to keep the pole balanced upright by pushing the cart left or right. Since the environment already comes built into Gymnasium---the library we used in class---we figured it would be ideal for experimenting with algorithm tweaks without needing any extra environment setup.
+
+    All of the experiments in this report were run on CartPole. However, after analysing the results, we concluded that CartPole is not enough to properly evaluate every improvement, so we will have to change to a more complex environment, such as MinAtar's Breakout, for future deliverables (see Section~\ref{sec:future-work}).
+
+    \section{Markov Decision Process}
+
+    \subsection{CartPole}
+    The state is described by four continuous variables: cart position, cart velocity, pole angle, and pole angular velocity. The action space is discrete with just two actions: move left or move right. The agent gets a reward of $+1$ for every time step the pole stays upright, so an episode's return is simply its length. An episode ends when the pole angle exceeds a fixed threshold ($12^\circ$), when the cart leaves the track ($|x| > 2.4$), or when it hits the step limit ($500$ steps in \texttt{CartPole-v1}, or $200$ in \texttt{CartPole-v0}), with the task considered solved at an average return of $475$ (or $195$ for \texttt{CartPole-v0}) or higher. Because the state space is continuous, we thought CartPole would be a clean, lightweight benchmark for Deep Q-Learning and the Rainbow extensions. All of our experiments use \texttt{CartPole-v1}, but, as explained in the conclusions, we will have to change environment for future work.
+
+    \section{Bellman Equation Formalization}
+    In Deep Q-Learning, the optimal action-value function is approximated by a neural network $Q(s, a, \mathbf{w})$ with weights $\mathbf{w}$. We can write the update toward the target value for a state--action pair $(s, a)$ as:
+    \begin{equation}
+        Q(s, a, \mathbf{w}) \leftarrow Q(s, a, \mathbf{w}) + \alpha \Bigl( r(s) + \gamma \max_{a'} Q(s', a', \mathbf{w}) - Q(s, a, \mathbf{w}) \Bigr),
+    \end{equation}
+    where:
+    \begin{enumerate}
+        \item $r(s)$ is the immediate reward received after transitioning from state $s$.
+        \item $\gamma \in [0, 1)$ is the discount factor balancing immediate and future rewards.
+        \item $\max_{a'} Q(s', a', \mathbf{w})$ is the maximum estimated action value over all actions $a'$ in the next state $s'$ (while behavior during training follows an $\varepsilon$-greedy policy).
+    \end{enumerate}
+
+    During training, the network updates its weights $\mathbf{w}$ by minimizing the Mean Squared Error between the predicted value $Q(s, a, \mathbf{w})$ and this target.
+
+    \section{DQN Limitations and Room for Improvement}
+    \begin{itemize}
+        \item \textbf{Maximization bias:} taking $\max_{a'}$ over noisy estimates tends to overestimate action values.
+        \item \textbf{Exploration--exploitation trade-off:} the $\varepsilon$ schedule heavily affects both convergence speed and final policy quality.
+        \item \textbf{Replay buffer:} a small or poorly sampled buffer can discard useful transitions or hold onto stale ones, hurting stability.
+        \item \textbf{Instability with function approximation:} combining bootstrapping, off-policy learning, and neural networks can easily lead to divergence.
+    \end{itemize}
+
+    \section{Double Q-Learning}
+
+    \subsection{Overestimation Bias in DQN}
+    As noted above, standard Q-Learning tends to overestimate action values. Because the estimates are noisy, using the same $\max_{a'}$ operator to both pick and evaluate the best action makes actions with positive noise more likely to be chosen, injecting positive bias into the target. Since targets are bootstrapped, that bias then propagates backward to earlier states.
+
+    Double DQN tackles this by decoupling selection from evaluation: the online network chooses the action, and the target network evaluates it.
+
+    \subsection{Target Network and Update Rule}
+    The Bellman update for Double Q-Learning looks almost identical to standard temporal-difference learning, except we use the current weights $\mathbf{w}$ to select the next action and the target weights $\mathbf{w}'$ to evaluate it:
+    \begin{equation}
+        Q(s, a, \mathbf{w}) \leftarrow Q(s, a, \mathbf{w}) + \alpha \Bigl( r(s) + \gamma \, Q\bigl(s', \arg\max_{a'} Q(s', a', \mathbf{w}), \mathbf{w}'\bigr) - Q(s, a, \mathbf{w}) \Bigr).
+    \end{equation}
+
+    \subsection{Implementation Details}
+    In our base code, Double DQN is easy to add. The current model ($\mathbf{w}$) picks the next action:
+    \begin{equation}
+        a^* = \arg\max_{a'} Q(s', a', \mathbf{w}),
+    \end{equation}
+    and the target model ($\mathbf{w}'$) evaluates it, giving the expected Q-value for each transition in the batch:
+    \begin{equation}
+        y =
+        \begin{cases}
+            r & \text{if done}, \\
+            r + \gamma \, Q(s', a^*, \mathbf{w}') & \text{otherwise}.
+        \end{cases}
+    \end{equation}
+
+    So the only change needed is inside the batch loop:
+    \begin{lstlisting}
+    for i in range(self.batch_size):
+        next_q_value = 0
+        if not done[i]:
+            next_action = np.argmax(next_q_values_current_model[i])
+            next_q_value = next_q_values_target_model[i][next_action]
+
+        expected_q_value[i] = reward[i] + self.gamma * next_q_value
+    \end{lstlisting}
+
+    \section{$n$-Step Temporal Difference}
+
+    \subsection{Idea and Motivation}
+    In standard DQN, we learn from a single step: state $s_t$, action $a_t$, reward $r_t$, and next state $s_{t+1}$, using the target:
+    \begin{equation}
+        y_t = r_t + \gamma \max_{a'} Q(s_{t+1}, a'; \theta^-),
+    \end{equation}
+    where $\theta^-$ are the target network weights. Because only one real reward is used and the rest is estimated by the network, reward information propagates backward slowly---just one step per update. $n$-step learning waits $n$ steps and folds all observed rewards from that window into the target before bootstrapping the rest.
+
+    \subsection{$n$-Step Return}
+    The $n$-step return is the discounted sum of the next $n$ rewards:
+    \begin{equation}
+        R_t^{(n)} = \sum_{k=0}^{n-1} \gamma^k r_{t+k},
+    \end{equation}
+    which gives the target:
+    \begin{equation}
+        y_t^{(n)} = R_t^{(n)} + \gamma^n \max_{a'} Q(s_{t+n}, a'; \theta^-).
+    \end{equation}
+    If the episode ends before $n$ steps are up, the sum stops at the terminal state and the bootstrap term drops out. Setting $n = 1$ brings us right back to standard DQN.
+
+    \subsection{Bias--Variance Trade-Off}
+    The choice of $n$ controls how much the target relies on real rewards versus the network's own guesses:
+    \begin{itemize}
+        \item \textbf{Small $n$:} lower variance (fewer random transitions), but higher bias since it leans heavily on an imperfect $Q$ estimate.
+        \item \textbf{Large $n$:} lower bias (the bootstrap estimate is discounted by $\gamma^n$), but higher variance as more random actions and transitions pile up.
+    \end{itemize}
+    On top of that, intermediate actions come from older $\varepsilon$-greedy policies sitting in the replay buffer. Since we don't apply off-policy corrections, a large $n$ can introduce extra bias. We settled on $n = 3$ as a solid middle ground.
+
+    \subsection{Implementation Details}
+    Starting from the base DQN code, we only had to modify two pieces: the replay buffer and the target computation. The network, $\varepsilon$-greedy policy, optimizer, loss function, and target updates stayed the same.
+
+    \subsubsection{$n$-Step Replay Buffer (New Class)}
+    We wrote \texttt{NStepReplayBuffer}, which inherits from \texttt{ReplayBuffer} and builds $n$-step transitions on insertion while keeping sampling unchanged. It adds a sliding window (a \texttt{deque} of length $n$) storing the latest one-step transitions and overrides \texttt{push}:
+    \begin{itemize}
+        \item Every new transition goes into the window. Nothing is pushed to the main buffer until the window has $n$ elements.
+        \item Once the window is full, \texttt{push\_transition\_from\_window} stores a single transition $(s_t, a_t, R_t^{(n)}, s_{t+n}, d_{t+n})$: the state and action come from the oldest entry, the next state and terminal flag from the newest, and the reward is the discounted sum across the window.
+        \item When an episode terminates, we flush out a progressively shorter transition for each remaining item in the window and clear it.
+        \item When an episode is truncated (time limit), we simply clear the window without storing partial transitions so different episodes never get mixed together.
+    \end{itemize}
+
+    \subsubsection{Changes in the DQN Class}
+    In the constructor, we swap in the new buffer and pass it the agent's discount factor:
+    \begin{lstlisting}
+    # Base DQN
+    self.replay_buffer = ReplayBuffer(1000)
+
+    # N-step DQN (n = 3 by default)
+    self.replay_buffer = NStepReplayBuffer(1000, gamma=self.gamma)
+    \end{lstlisting}
+
+    In \texttt{train\_agent}, we also pass the truncation flag so the buffer knows when an episode ends:
+    \begin{lstlisting}
+    # Base DQN
+    self.replay_buffer.push(state, action, reward, next_state, done)
+
+    # N-step DQN
+    self.replay_buffer.push(state, action, reward, next_state,
+                            done, truncated)
+    \end{lstlisting}
+
+    In \texttt{compute\_td\_loss\_our}, we discount the bootstrap term by $\gamma^n$ since the stored reward already covers the first $n$ discounted rewards:
+    \begin{lstlisting}
+    # Base DQN
+    expected_q_value[i] = reward[i] + self.gamma * next_q_value
+
+    # N-step DQN
+    expected_q_value[i] = (
+        reward[i] + self.gamma**self.replay_buffer.n_step * next_q_value
+    )
+    \end{lstlisting}
+    Just like in the base code, \texttt{next\_q\_value} is zero for terminal states.
+
+    \section{Dueling Network Architecture}
+
+    \subsection{Idea and Motivation}
+    In many states, which action you pick barely changes the outcome, so learning a separate value for every state--action pair can be wasteful. The Dueling architecture splits the Q-network into two streams after a shared feature extractor: one estimates the state-value function $V(s; w)$ (how good it is to be in state $s$), and the other estimates the advantage function $A(s, a; w)$ (how much better or worse each action is compared to the rest). This lets the network update $V(s; w)$ without having to learn the effect of every single action in every state.
+
+    \subsection{Architecture and Aggregation}
+    Instead of a single \texttt{layers} network, our network has two streams: \texttt{layers\_A} (advantage, outputs one value per action) and \texttt{layers\_V} (state value, outputs a single value). Both are $128$--$128$ MLPs that take the state as input.
+
+    Simply adding $V + A$ is unidentifiable, because you can add any constant to $V$ and subtract it from $A$ without changing $Q$. To fix this identifiability issue and stabilize optimization, we subtract the mean advantage across all actions:
+    \begin{equation}
+        Q(s, a; \theta) = V(s; \theta) + \left( A(s, a; \theta) - \frac{1}{|\mathcal{A}|} \sum_{a' \in \mathcal{A}} A(s, a'; \theta) \right).
+    \end{equation}
+
+    \subsection{Implementation Details}
+    The Dueling notebook is built on top of the Double DQN notebook. The only real change is a new class, \texttt{DuelingDQN}, which is a copy of \texttt{DQN} where the network architecture changes. In the constructor, the single network is replaced by the two streams:
+    \begin{lstlisting}
+    # Base DQN
+    self.layers = nn.Sequential(
+        nn.Linear(self.NUM_INPUTS, 128), nn.ReLU(),
+        nn.Linear(128, 128), nn.ReLU(),
+        nn.Linear(128, self.NUM_ACTIONS),
+    )
+
+    # Dueling DQN
+    self.layers_A = nn.Sequential(
+        nn.Linear(self.NUM_INPUTS, 128), nn.ReLU(),
+        nn.Linear(128, 128), nn.ReLU(),
+        nn.Linear(128, self.NUM_ACTIONS),
+    )
+    self.layers_V = nn.Sequential(
+        nn.Linear(self.NUM_INPUTS, 128), nn.ReLU(),
+        nn.Linear(128, 128), nn.ReLU(),
+        nn.Linear(128, 1),
+    )
+    \end{lstlisting}
+
+    \texttt{forward} now combines both streams as $Q(s,a) = V(s) + A(s,a) - \text{mean}_a A(s,a)$, subtracting the mean over the action dimension:
+    \begin{lstlisting}
+    # Base DQN
+    def forward(self, x):
+        return self.layers(x)
+
+    # Dueling DQN
+    def forward(self, x):
+        advantage = self.layers_A(x)
+        value = self.layers_V(x)
+        q_values = value + advantage - advantage.mean(dim=1, keepdim=True)
+        return q_values  # Q(s,a) = V(s) + A(s,a) - mean(A(s,a))
+    \end{lstlisting}
+    Everything else (\texttt{act}, \texttt{update\_target}, \texttt{compute\_td\_loss\_our} with the Double DQN target and \texttt{train\_agent}) is identical to the Double DQN version. \texttt{train\_agent} creates the target network as another \texttt{DuelingDQN}, so both networks share the architecture. It uses the plain \texttt{ReplayBuffer} (no $n$-step, no PER).
+
+    \section{Prioritized Experience Replay}
+
+    \subsection{Idea and Motivation}
+    Standard DQN samples uniformly from the replay buffer $D$, treating every stored experience as equally useful. In reality, transitions with a large temporal-difference (TD) error are more surprising to the network and carry more learning signal. Prioritized Experience Replay (PER) gives each transition a priority $p_j$ and samples high-error transitions more often, speeding up learning and improving sample efficiency.
+
+    \subsection{Sampling Probabilities and Priority Updates}
+    Given a replay buffer $D$ of $N$ transitions, each transition $j$ is sampled with probability:
+    \begin{equation}
+        P(j) = \frac{p_j^{\kappa}}{\sum_{i=1}^{N} p_i^{\kappa}},
+    \end{equation}
+    where $\kappa \in [0, 1]$ controls how strong the prioritization is ($\kappa = 0$ gives uniform sampling; we use $\kappa = 0.6$).
+
+    Once a transition is sampled and we compute its TD error $\delta_j$, we update its priority based on the error's magnitude:
+    \begin{equation}
+        p_j = |\delta_j| + \varepsilon,
+    \end{equation}
+    adding a small constant $\varepsilon = 10^{-6}$ so zero-error transitions still have a non-zero chance of being sampled again (using $\delta_j^2$ instead of $|\delta_j|$ can also work well in some cases). Brand-new transitions don't have a TD error yet, so they enter $D$ with the current maximum priority in the buffer (or $1$ if empty), ensuring every new experience gets sampled at least once.
+
+    \subsection{Importance-Sampling Weights}
+    Prioritized sampling shifts the distribution of transitions seen during training, which biases the expected gradient updates. To correct for this, we scale each transition's update by an importance-sampling (IS) weight:
+    \begin{equation}
+        \omega_j = \frac{\big(N \cdot P(j)\big)^{-\beta}}{\max_{i} \omega_i},
+    \end{equation}
+    normalizing by $\max_i \omega_i$ so all weights stay in $(0, 1]$ and only scale updates downward for stability.
+
+    The exponent $\beta \in [0, 1]$ controls how much bias correction we apply, with $\beta = 1$ giving full correction. We use a fixed value of $\beta = 0.4$.
+
+    \subsection{Implementation Details}
+    We made a modified version of the replay buffer that, instead of sampling uniformly, samples from the buffer using a probability distribution obtained from the TD-errors of each stored transition. As a side effect of changing the way the replay buffer samples transitions, we also need to modify the way we update the weights of the main model. Our goal was to make the least reasonable amount of changes to the main model (the \texttt{DQN} class and its \texttt{compute\_td\_loss\_our} method), so the new buffer handles as much of the work as possible.
+
+    \subsubsection{Prioritized Replay Buffer (New Class)}
+    \texttt{PrioritizedReplayBuffer} inherits from \texttt{ReplayBuffer} and keeps a second \texttt{deque}, \texttt{priorities}, which mirrors the buffer but stores the priority $p_j$ of each transition. We call them ``priorities'' instead of ``probabilities'' because the probabilities are obtained by normalising $p_j^{\kappa}$. New transitions are pushed with the maximum priority of the buffer (or $1$ if it is empty):
+    \begin{lstlisting}
+    def push(self, state, action, reward, next_state, done):
+        super().push(state, action, reward, next_state, done)
+        self.priorities.append(1 if len(self.priorities) == 0 else max(self.priorities))
+    \end{lstlisting}
+
+    \texttt{sample\_prioritized} replaces \texttt{sample}. It computes $P(j)$, draws the mini-batch with those probabilities and computes the importance-sampling weights. Besides the transitions, it also returns their indices in the buffer and their weights, because \texttt{compute\_td\_loss\_our} needs them:
+    \begin{lstlisting}
+    def sample_prioritized(self, batch_size):
+        N = len(self.buffer)
+        prios_as_np = np.array(self.priorities)
+        prio_sum = np.sum(prios_as_np**self.kappa)
+        probabilities = prios_as_np**self.kappa / prio_sum
+
+        indices = self.rng.choice(len(self.buffer), size=batch_size, p=probabilities)
+
+        importance_sampling_weights = (N * probabilities[indices]) ** (-self.beta)
+        importance_sampling_weights /= max(importance_sampling_weights)
+
+        state, action, reward, next_state, done = zip(*[self.buffer[i] for i in indices])
+        return (np.concatenate(state), action, reward, np.concatenate(next_state),
+                done, indices, importance_sampling_weights)
+    \end{lstlisting}
+
+    After learning from the mini-batch, the TD-errors of the sampled transitions have changed, so their priorities must be updated with \texttt{update\_priorities}:
+    \begin{lstlisting}
+    def update_priorities(self, indices, td_errors):
+        for index, new_td_error in zip(indices, td_errors):
+            self.priorities[index] = abs(new_td_error) + self.epsilon
+    \end{lstlisting}
+
+    \subsubsection{Changes in the DQN Class}
+    In the constructor, we swap in the new buffer ($\kappa = 0.6$, $\beta = 0.4$ by default):
+    \begin{lstlisting}
+    # Base DQN
+    self.replay_buffer = ReplayBuffer(1000)
+
+    # PER DQN
+    self.replay_buffer = PrioritizedReplayBuffer(1000)
+    \end{lstlisting}
+
+    Even so, we had to make two changes in \texttt{compute\_td\_loss\_our}. First, because of the change in the distribution of the sampled transitions, the loss has to account for importance sampling, so instead of the default \texttt{nn.MSELoss} we compute the weighted loss manually:
+    \begin{lstlisting}
+    # Base DQN
+    state, action, reward, next_state, done = self.replay_buffer.sample(self.batch_size)
+    ...
+    lossMSE = nn.MSELoss()
+    loss = lossMSE(q_value.float(), expected_q_values.float())
+
+    # PER DQN
+    (state, action, reward, next_state, done,
+    indices, importance_sampling_weights) = self.replay_buffer.sample_prioritized(self.batch_size)
+    ...
+    td_error = expected_q_values.float() - q_value
+    weights_tensor = torch.as_tensor(importance_sampling_weights, dtype=torch.float32)
+    loss = (weights_tensor * td_error**2).mean()
+    \end{lstlisting}
+    Second, once the model is updated, we call \texttt{update\_priorities} with the new TD-errors. This is done here and not in the buffer because computing the TD-errors needs both the trainee and the target models:
+    \begin{lstlisting}
+    self.optimizer.zero_grad()
+    loss.backward()
+    self.optimizer.step()
+
+    # PER modification: once we have updated the model, we update the priorities
+    self.replay_buffer.update_priorities(indices, td_error.detach().numpy())
+    \end{lstlisting}
+
+    \section{Rainbow: Putting Every Method Together}
+    Rainbow mixes all of the previous improvements into a single combined implementation: Double DQN, Dueling Networks, Prioritized Experience Replay and $n$-step returns. Since each method is explained in its own section, here we only describe how they were combined.
+
+    \subsection{Rainbow Replay Buffer (New Class)}
+    $n$-step returns and PER both change the replay buffer, so we wrote \texttt{RainbowReplayBuffer}, a replay buffer that implements both $n$-step transitions and Prioritized Experience Replay. It contains the attributes of both buffers: the sliding window of the last $n$ steps and the \texttt{priorities} deque.
+    \begin{lstlisting}
+    def __init__(self, capacity, n_step=3, gamma=0.90, kappa=0.6, epsilon=1e-6, beta=0.4):
+        super().__init__(capacity)
+        # n_step params
+        self.n_step = n_step
+        self.gamma = gamma
+        self.window = deque(maxlen=n_step)
+        # PER params
+        self.kappa = kappa
+        self.epsilon = epsilon
+        self.beta = beta
+        self.priorities = deque(maxlen=capacity)
+        self.rng = np.random.default_rng()
+    \end{lstlisting}
+
+    The methods that only concern one of the two techniques are copied unchanged: \texttt{is\_window\_full} and \texttt{empty\_window} from \texttt{NStepReplayBuffer}, and \texttt{update\_priorities} and \texttt{sample\_prioritized} from \texttt{PrioritizedReplayBuffer}. The two methods are joined where a transition is stored: \texttt{push} keeps the $n$-step logic (fill the window, flush shorter transitions when the episode terminates, empty the window when it is truncated), and every time \texttt{push\_transition\_from\_window} stores an $n$-step transition in the buffer, it also appends its initial priority:
+    \begin{lstlisting}
+    def push_transition_from_window(self):
+        next_reward = 0  # Accumulated reward after the n steps
+        for ind, aux in enumerate(self.window):
+            _, _, reward, _, _ = aux
+            next_reward += (self.gamma**ind) * reward
+        super().push(self.window[0][0], self.window[0][1], next_reward,
+                    self.window[-1][3], self.window[-1][4])
+        # Initial priority, max of the buffer or 1 if the buffer is empty
+        self.priorities.append(1 if len(self.priorities) == 0 else max(self.priorities))
+    \end{lstlisting}
+    This way, the priorities are assigned to $n$-step transitions, and sampling with \texttt{sample\_prioritized} works exactly as in PER.
+
+    \subsection{Changes in the DQN Class}
+    The Rainbow agent is the \texttt{DuelingDQN} class (two streams and the dueling \texttt{forward}) using the new buffer:
+    \begin{lstlisting}
+    self.replay_buffer = RainbowReplayBuffer(1000, gamma=self.gamma)
+    \end{lstlisting}
+    \texttt{train\_agent} passes the \texttt{truncated} flag to \texttt{push}, as in $n$-step DQN. \texttt{compute\_td\_loss\_our} combines the three target and loss changes: the transitions are sampled with \texttt{sample\_prioritized}, the next action is chosen with the current model and evaluated with the target model (Double DQN), the bootstrap term is discounted by $\gamma^n$ ($n$-step), and the loss is weighted with the importance-sampling weights before updating the priorities (PER):
+    \begin{lstlisting}
+    for i in range(self.batch_size):
+        next_q_value = 0
+        if not (done[i]):
+            # Double DQN: current model chooses, target model evaluates
+            next_action = np.argmax(next_q_values_current_model[i])
+            next_q_value = next_q_values_target_model[i][next_action]
+
+        # n-step: bootstrap discounted by gamma^n
+        expected_q_value[i] = reward[i] + self.gamma**self.replay_buffer.n_step * next_q_value
+    ...
+    # PER: importance-sampling weighted loss
+    td_error = expected_q_values.float() - q_value
+    weights_tensor = torch.as_tensor(importance_sampling_weights, dtype=torch.float32)
+    loss = (weights_tensor * td_error**2).mean()
+    ...
+    self.replay_buffer.update_priorities(indices, td_error.detach().numpy())
+    \end{lstlisting}
+
+    \section{CartPole: Experiments}
+    \label{sec:experiments}
+
+    \subsection{Experimental Setup}
+    Our first comparisons were made with a single training run per method, testing the trained agent on a single rendered episode. We soon noticed that two runs of the same method with different random seeds could give very different results, so those comparisons were not reliable. To compare the methods properly, we wrote a small benchmark script (\texttt{src/benchmark/benchmark.py}). The agent classes and replay buffers are copied from the notebooks into \texttt{src/benchmark/agents.py} without changing the algorithms; the only difference is that the training function returns the episode rewards instead of plotting them.
+
+    Every method was trained 10 times with different random seeds (0 to 9). After training, each agent was tested on 100 episodes with a greedy policy ($\varepsilon = 0$). All of the methods share the same hyperparameters, which are the ones used in the notebooks:
+    \begin{itemize}
+        \item \textbf{Environment:} \texttt{CartPole-v1} (episodes truncated at 500 steps, solved at an average return of 475).
+        \item \textbf{Methods:} baseline DQN, $n$-step DQN, Double DQN, Dueling DQN (on top of Double DQN), DQN with PER, and Rainbow.
+        \item \textbf{Network architecture:} multilayer perceptron $4 \rightarrow 128 \rightarrow 128 \rightarrow 2$ with ReLU activations (two of them, one for each stream, in the Dueling and Rainbow networks).
+        \item \textbf{Optimizer:} Adam with PyTorch's default learning rate ($10^{-3}$).
+        \item \textbf{Discount factor:} $\gamma = 0.99$.
+        \item \textbf{Batch size:} 32.
+        \item \textbf{Replay buffer capacity:} 1,000 transitions.
+        \item \textbf{Exploration:} $\varepsilon$-greedy with exponential decay from $\varepsilon = 1.0$ to $0.01$, following $\varepsilon(f) = 0.01 + 0.99\,e^{-f/500}$, where $f$ is the frame index.
+        \item \textbf{Target network update:} hard copy of the weights every 100 frames.
+        \item \textbf{Learning schedule:} one gradient update per frame, starting once the buffer holds more than one batch.
+        \item \textbf{Method hyperparameters:} $n = 3$ for $n$-step and Rainbow; $\kappa = 0.6$ and $\beta = 0.4$ for PER and Rainbow.
+        \item \textbf{Training length:} 25,000 frames per run.
+        \item \textbf{Repetitions:} 10 runs per method, 60 runs in total.
+    \end{itemize}
+
+    For each method we measured:
+    \begin{itemize}
+        \item \textbf{Test score:} mean return of the 100 test episodes, averaged over the 10 seeds (with its standard deviation). We also report the worst seed and how many seeds solved the environment (test score $\geq 475$).
+        \item \textbf{Train avg:} average return over all of the training episodes. Since the return of an episode is its length, a higher value means that the agent learned sooner.
+        \item \textbf{Last 100 ep:} average return of the last 100 training episodes.
+        \item \textbf{Solved@frame:} median frame at which the training return (averaged over 10 episodes) first reached 475, and in how many seeds it did.
+        \item \textbf{Time:} average training time per run.
+    \end{itemize}
+
+    % TODO: add the exploration of the n hyperparameter
+
+    \subsection{Results}
+    Figure~\ref{fig:comparison} shows the results of the 60 runs. On the left, the training curves: the return of each episode, averaged over 10 episodes, plotted as the mean $\pm$ one standard deviation over the 10 seeds. On the right, the test score of every seed. Table~\ref{tab:results} summarizes the metrics.
+
+    \begin{figure}[H]
+        \centering
+        \includegraphics[width=\linewidth]{cartpole/comparison.png}
+        \caption{Training curves (left) and test scores per seed (right) of every method on \texttt{CartPole-v1}, 10 seeds and 25,000 frames per run.}
+        \label{fig:comparison}
+    \end{figure}
+
+    \begin{table}[H]
+        \centering
+        \small
+        \resizebox{\linewidth}{!}{\begin{tabular}{lcccccc}
+            \hline
+            Method & Test score & Worst seed & Solved & Train avg & Last 100 ep & Solved@frame \\
+            \hline
+            Baseline & $440.9 \pm 88.1$ & 231.7 & 6/10 & 193.5 & 228.7 & 20,836 (3/10) \\
+            $n$-step & $455.8 \pm 67.2$ & 303.5 & 6/10 & 259.9 & 264.9 & 12,182 (10/10) \\
+            Double & $351.5 \pm 120.4$ & 193.8 & 2/10 & 174.8 & 217.9 & 18,068 (4/10) \\
+            Dueling & $426.5 \pm 96.5$ & 241.0 & 5/10 & 195.2 & 223.1 & 15,536 (4/10) \\
+            PER & $389.5 \pm 111.6$ & 234.9 & 5/10 & 190.4 & 230.5 & 16,898 (1/10) \\
+            Rainbow & $476.2 \pm 71.2$ & 262.5 & 9/10 & 278.9 & 281.1 & 11,264 (10/10) \\
+            \hline
+        \end{tabular}}
+        \caption{Results on \texttt{CartPole-v1} (10 seeds per method).}
+        \label{tab:results}
+    \end{table}
+
+    \textbf{Baseline DQN.} The baseline learns to balance the pole, but slowly: only 3 of the 10 seeds reached a training return of 475, at a median frame of 20,836. Still, after training, 6 of the 10 seeds solve the environment in the test.
+
+    \textbf{$n$-step DQN.} $n$-step returns gave the biggest improvement. All 10 seeds reached 475 during training, at a median frame of 12,182, and the first episode of 500 steps came at a median of about 6,900 frames, against about 13,900 for the baseline. In other words, it learns around twice as fast. The test score is similar to the baseline (6/10 seeds solved), but its worst seed is better.
+
+    \textbf{Double DQN.} Double DQN is the worst method in our experiments, with only 2 of the 10 seeds solving the environment. Looking at the runs one by one, several seeds do learn (4 of them reached an average training return of 500 at some point), but then the performance falls again. For example, seed 0 went from an average return of 500 to 20 in the last episodes of training.
+
+    \textbf{Dueling DQN.} The Dueling network performs about the same as the baseline (5/10 seeds solved). Since our Dueling notebook is built on top of Double DQN, its direct parent is Double DQN, and compared to Double DQN it does better (426.5 against 351.5 in the test).
+
+    \textbf{PER.} PER is the slowest method: only 1 seed reached 475 during training, and 2 of the 10 seeds never completed a single episode of 500 steps. Its test score is also below the baseline.
+
+    \textbf{Rainbow.} Rainbow is the best method: 9 of the 10 seeds solved the environment in the test, and all 10 reached 475 during training, at a median frame of 11,264. Its training curve is very close to the $n$-step one.
+
+    \subsection{method comparison}
+    The only improvement that really helps in CartPole is $n$-step. Rainbow is the best method mainly because it includes $n$-step. In CartPole, the agent gets a reward of $+1$ on every step, so the only useful information is when the pole falls. With 1-step targets, that information moves back only one step per update (and the target network is only updated every 100 frames), while with $n = 3$ it moves back three steps at a time, so the agent learns much faster which states lead to the pole falling.
+
+    The other improvements are meant to solve problems that CartPole does not really have:
+    \begin{itemize}
+        \item \textbf{Double DQN} reduces the overestimation caused by the $\max$ operator. With only two actions and a deterministic reward of $+1$, the overestimation is small, so there is not much to correct.
+        \item \textbf{Dueling networks} help when there are many actions, or many states where the chosen action does not matter. CartPole only has two actions, and the action always matters, since the pole is always about to fall to one side.
+        \item \textbf{PER} helps when there are rare transitions with a lot of information in a big buffer. In CartPole every transition has a reward, and our buffer only holds 1,000 transitions, so it is completely replaced every 1,000 frames and the priorities have little time to matter. On top of that, the importance-sampling weights are normalized by their maximum, so they are always $\leq 1$ and make every update smaller, which slows down learning.
+    \end{itemize}
+
+    We also noticed that several agents learn to solve the environment and then get worse. The average drop between the best and the final training return is 135 for Double DQN, 80 for Dueling, 59 for PER, 58 for $n$-step and 40 for Rainbow. We believe that this is caused by the small replay buffer: once the agent plays well, the 1,000 transitions only contain about two episodes, all of them without the pole falling, so the network forgets which states are dangerous. In our previous report we called this overfitting, but it is better described as forgetting caused by the replay buffer.
+
+    Finally, Rainbow solved more seeds than $n$-step in the test (9/10 against 6/10), which suggests that the other improvements make the agent more stable when combined with $n$-step. However, the difference is small (with 10 seeds it could be just luck), and checking it would need an ablation study (adding each improvement to $n$-step one at a time).
+
+    \section{Stable-Baselines3}
+    \label{sec:sb3}
+    Finally, we solved the same CartPole problem with Stable-Baselines3 (SB3)~\cite{sb3}, a library with reliable implementations of many RL algorithms, instead of our own code (notebook \texttt{src/6. Stable-Baselines3.ipynb}). We compared three of its methods:
+    \begin{itemize}
+        \item \textbf{DQN}, with the same hyperparameters as our baseline.
+        \item \textbf{DQN with $n$-step returns}, which SB3 includes since version 2.7.0 (\texttt{n\_steps=3}).
+        \item \textbf{PPO}, a policy-gradient method, to compare DQN with a different family of algorithms.
+    \end{itemize}
+    SB3's DQN is vanilla DQN: according to its documentation, it does not include Double DQN, Dueling networks or Prioritized Experience Replay, so we could not test those improvements with the library.
+
+    \subsection{Experimental Setup}
+    We used the same environment (\texttt{CartPole-v1}), training budget (25,000 frames) and test as in our benchmark: 100 episodes with a greedy policy on a separately seeded environment, using SB3's \texttt{evaluate\_policy}. The training returns are read from the logs written by SB3's \texttt{Monitor} wrapper.
+
+    For DQN, we translated our baseline's hyperparameters into SB3's parameters:
+    \begin{lstlisting}
+    DQN_KWARGS = dict(
+        learning_rate=1e-3,           # optim.Adam() default
+        buffer_size=1000,             # ReplayBuffer(1000)
+        learning_starts=32,           # train once len(buffer) > batch_size
+        batch_size=32,
+        gamma=0.99,
+        train_freq=1,                 # one update per frame
+        gradient_steps=1,
+        target_update_interval=100,   # copy to target every 100 frames
+        exploration_initial_eps=1.0,
+        exploration_final_eps=0.01,
+        exploration_fraction=0.1,
+        policy_kwargs=dict(net_arch=[128, 128]),  # 4 -> 128 -> 128 -> 2
+    )
+    \end{lstlisting}
+    The $n$-step version uses the same parameters plus \texttt{n\_steps=3}. There are still some differences with our implementation that these parameters do not cover:
+    \begin{itemize}
+        \item SB3 decays $\varepsilon$ linearly instead of exponentially. Our schedule is around $0.02$ by frame 2,500, so we decay it linearly over the first 10\% of the 25,000 frames.
+        \item SB3 uses the Huber loss instead of the MSE.
+        \item SB3 clips the gradients (\texttt{max\_grad\_norm=10} by default).
+    \end{itemize}
+
+    For PPO, we used the tuned hyperparameters for \texttt{CartPole-v1} from RL Baselines3 Zoo: 8 environments in parallel, 32 steps per environment between updates (256 frames per update), 20 epochs, batch size 256, $\gamma = 0.98$, GAE $\lambda = 0.8$, and a learning rate and clip range that decay linearly from $10^{-3}$ and $0.2$ to 0. The only change is the budget: the zoo trains for 100,000 frames, and we kept 25,000 to compare with DQN. SB3 counts the frames of all 8 environments, so the budget is the same.
+
+    \subsection{Results}
+    Figure~\ref{fig:sb3} shows the training curves of the three methods and Table~\ref{tab:sb3} their test results. Unlike our benchmark, these results come from a single seed, so they are not enough to rank the methods.
+
+    \begin{figure}[H]
+        \centering
+        \includegraphics[width=\linewidth]{sb3/comparison.png}
+        \caption{Training curves of SB3's DQN, DQN with $n$-step returns and PPO on \texttt{CartPole-v1} (seed 0, return averaged over 10 episodes).}
+        \label{fig:sb3}
+    \end{figure}
+
+    \begin{table}[H]
+        \centering
+        \begin{tabular}{lccc}
+            \hline
+            Method & Test score & Worst episode & Training time \\
+            \hline
+            DQN & $500.0 \pm 0.0$ & 500 & 94\,s \\
+            DQN + $n$-step & $500.0 \pm 0.0$ & 500 & 90\,s \\
+            PPO & $155.0 \pm 62.0$ & 118 & 16\,s \\
+            \hline
+        \end{tabular}
+        \caption{Test results of the SB3 methods (100 test episodes, seed 0).}
+        \label{tab:sb3}
+    \end{table}
+
+    \textbf{DQN.} SB3's DQN solved the environment, with a perfect score in all 100 test episodes. During training, it reached a return of 500 at around 18,000 frames, dropped to about 375 at frame 20,000 and recovered at the end, which is the same kind of drop that we saw in our own agents.
+
+    \textbf{DQN + $n$-step.} As in our own experiments, $n$-step returns made the agent learn much faster at the beginning: it reached a return of about 300 by frame 5,000, while DQN was still around 130. In the test it also got a perfect score.
+
+    \textbf{PPO.} PPO was by far the fastest to train (16\,s, since it does not need a replay buffer or an update every frame), but it got the worst test score. Its training return peaked at about 400 around frame 13,500 and then fell to about 150. We believe this is because of the reduced budget and not because PPO is worse: its hyperparameters are tuned for 100,000 frames, and since the learning rate and clip range decay to 0 over the training, using 25,000 frames makes the schedule four times shorter.
+
+    Comparing with our own implementation, SB3's DQN got a perfect test score with seed 0, while our baseline got 351.2 with the same seed. With a single seed this does not show that SB3's DQN is better, but the Huber loss and the gradient clipping make the updates more stable, which could help against the drops in performance that we saw. Checking it would need running SB3 with the same 10 seeds as our benchmark.
+
+
+    \section{Conclusions}
+    In this project, we implemented the improvements that make up Rainbow (Double DQN, $n$-step returns, Dueling networks and Prioritized Experience Replay) on top of a standard DQN, both one by one and all together, and compared them on CartPole with 10 seeds per method.
+
+    Our results only partly match what we expected. $n$-step returns and Rainbow learn around twice as fast as the baseline, and Rainbow is the best method overall. However, Double DQN, Dueling networks and PER do not improve on the baseline, and Double DQN is even slightly worse. Combining the improvements does help, but most of the gain comes from $n$-step.
+
+    The reason is not that the improvements are useless, but that each of them is designed for a specific problem. The main difficulty of CartPole is propagating the information of the pole falling back to earlier states, which is exactly what $n$-step solves. The problems that Double DQN, Dueling networks and PER solve barely appear in CartPole.
+
+    We also learned that a single run is not enough to compare RL methods. Our first comparisons, made with one run per method, gave misleading conclusions, and the variance between seeds is large enough that even with 10 seeds small differences could be just luck. Finally, the test score saturates at 500, so how fast each method learns turned out to be a better metric than the final score.
+
+    \section{Future Work}
+    \label{sec:future-work}
+    In our previous report, one of our conclusions was that CartPole is too simple and that the extra complexity of the improvements made the agent overfit. With the new experiments we can make this more precise. CartPole is not too easy to learn (the baseline only solves it in 6 of the 10 seeds within 25,000 frames), but its difficulty is of a different kind: it is about propagating rewards and keeping training stable, which is what $n$-step improves. It does not have many actions or noisy values (where Double DQN helps), states where the action does not matter (where Dueling networks help), or sparse rewards in a large buffer (where PER helps). As for the drops in performance, they are better explained by the small replay buffer than by overfitting.
+
+    Because of this, we have concluded that we have to change to a more complex environment to properly check whether the improvements are useful. For the last deliverable, we plan to move to MinAtar's Breakout~\cite{minatar}, a simplified version of the Atari game with a $10 \times 10$ grid as state and three actions, which keeps the main challenges of Atari games without their computational cost. For the comparison to be fair, every method will use the same hyperparameters and several seeds, and we will use a bigger replay buffer.
+
+    \section{Individual Contribution}
+    \begin{table}[H]
+        \centering
+        \footnotesize
+        \setlength{\tabcolsep}{3pt}
+        \begin{tabular}{|l|l|p{2.5cm}|p{2.5cm}|p{2.5cm}|}
+            \hline
+            \multicolumn{2}{|c|}{Task} & Unai Iglesias & Unai Dorronsoro & Martin del Rey \\
+            \hline
+            Implementation & Percentage & 70\% & 0\% & 30\% \\
+            \cline{2-5}
+                        & Explanation & Base repository setup, $n$-step, PER, Rainbow and Stable-Baselines3. & Will work on the next deliverable (see below). & Double DQN and Dueling networks. Also working on the change of environment (MinAtar Breakout) for the last deliverable. \\
+            \hline
+            Experiments & Percentage & 50\% & 0\% & 50\% \\
+            \cline{2-5}
+                        & Explanation & Automated benchmark scripts and the aggregated final experiments included in this report. & Will work on the next deliverable (see below). & Original idea of the experimentation graphs and manual testing. \\
+            \hline
+            Documentation & Percentage & 20\% & 30\% & 50\% \\
+            \cline{2-5}
+                        & Explanation & Stable-Baselines3, PER and Rainbow documentation. Comments on the results of the latest experiments and complements to the conclusions. & Documentation review, improvement of the method explanations and of the mathematical formalization. & Introduction of the main problem, formalization and explanation of the base methods (except for the ones documented by the other two members). \\
+            \hline
+        \end{tabular}
+        \caption{Individual contribution of each member of the group.}
+        \label{tab:contribution}
+    \end{table}
+
+    Unai Dorronsoro contributed less to this deliverable because the group decided that he will carry most of the work of the last (optional) deliverable. In it, he will implement and test custom methods that go well beyond the scope of what has been taught in class. As well as work on the new environment (MinAtar Breakout) and its experimentation.
+
+    \section{Use of LLMs}
+    During this project we used Claude~\cite{claude}, an AI assistant developed by Anthropic, for the following tasks:
+    \begin{itemize}
+        \item \textbf{Benchmark scripts:} development and improvement of the benchmark scripts (\texttt{src/benchmark/}), turning them into a command-line tool and improving the look of the graphs they generate.
+        \item \textbf{Graph styling:} styling of the experiment graphs, such as showing the variance between seeds as a semi-transparent band around the mean.
+        \item \textbf{Grammar correction:} correction of the grammar and the English of this report and of the repository documentation. It was only used to improve the syntax and the language, not to explain the core concepts or to write the conclusions.
+        \item \textbf{Code review and testing:} general review of our code and development of the tests for the implemented methods.
+    \end{itemize}
+
+    No AI assistant was used to develop the core functionality of the methods. The code in the notebooks where the methods are implemented (Double DQN, $n$-step returns, Dueling networks, PER and Rainbow) was entirely written by us. AI was only used to review that code and to provide the test suite, never to write the core logic.
+
+    \begin{thebibliography}{9}
+    \bibitem{sb3}
+    A.~Raffin, A.~Hill, A.~Gleave, A.~Kanervisto, M.~Ernestus and N.~Dormann.
+    \newblock Stable-Baselines3: Reliable reinforcement learning implementations.
+    \newblock \emph{Journal of Machine Learning Research}, 22(268):1--8, 2021.
+
+    \bibitem{minatar}
+    K.~Young and T.~Tian.
+    \newblock MinAtar: An Atari-inspired testbed for thorough and reproducible reinforcement learning experiments.
+    \newblock \emph{arXiv preprint arXiv:1903.03176}, 2019.
+
+    \bibitem{claude}
+    Anthropic.
+    \newblock Claude (AI assistant).
+    \newblock \texttt{https://www.anthropic.com/claude}, 2026.
+    \end{thebibliography}
+
+    \end{document}
