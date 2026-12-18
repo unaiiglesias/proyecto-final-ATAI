@@ -5,3 +5,9 @@ videos/
 references/
 logs/
 report/build/
+dist/
+# Old report figures, no longer used by main.tex
+report/breakdown/
+report/cartpole/*
+!report/cartpole/comparison.png
+report/sb3/epsilon.png
