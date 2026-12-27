@@ -6,6 +6,7 @@ dependencies = [
     "gymnasium[classic-control]",
     "ipykernel",
     "matplotlib",
+    "minatar>=1.0.15",
     "moviepy",
     "numpy",
     "pandas>=3.1.2",

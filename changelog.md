@@ -25,3 +25,28 @@ Our goal was to implement all of these changes by making the least reasonable am
 Even so, we had to makes chanes in compute_td_loss_our:
 - Modify the way of calculating the loss to account for importance sampling
 - Calculate the td-erros and call update_priorities in the ReplayBuffer (as that calculation needs the target and trainee models)
+
+## New environment: MinAtar Breakout (`src/new-env/`)
+CartPole turned out to be too simple to see the benefits of the improvements, so we moved to `MinAtar/Breakout-v1`. Instead of overwriting the CartPole notebooks (Martin did that in the `dual_net` branch), `src/new-env/` keeps an alternate version of each notebook migrated to the new environment. Most of the migration is taken from Martin's work in `dual_net` (mainly his `2. Double DQN` notebook, the only one fully migrated); his original files are saved in `references/martin dual_net/`.
+
+New dependency: `minatar` (added with `uv add minatar`). `gymnasium[classic-control]` is kept so the CartPole notebooks still work (Martin's version had removed it).
+
+### Lab07 (base DQN)
+The DQN algorithm itself (vanilla max target in `compute_td_loss_our`) is untouched, the changes are only to make it work with (and learn in) the new environment:
+- Environment (from Martin): call `register_envs()` from `minatar.gym` and create `MinAtar/Breakout-v1`. The state is a 10x10x4 grid of booleans, one channel per game element (paddle, ball, ball trail and bricks)
+- `UInt8Upscale` wrapper (from Martin): MinAtar renders 10x10 float frames, which `RecordVideo` can't record. The wrapper converts them to uint8 and upscales them to 320x320
+- Network (from Martin): the state is now an image, so the first layer is a `Conv2d` (32 filters, 3x3, padding 1) followed by `Flatten` and the same 128-128 MLP. `forward` permutes the input from (batch, height, width, channels) to (batch, channels, height, width), which is what `Conv2d` expects. The constructor now receives the full shape of the state (`env.observation_space.shape`) instead of `shape[0]`
+- Hyperparameters (from Martin), Breakout needs a much longer training than CartPole:
+  - Learning rate 1e-4 (Adam default was 1e-3)
+  - Replay buffer of 100000 (was 1000)
+  - Epsilon decay 100000 (was 500), both in the method and in the cell that plots it
+  - 300000 frames (was 25000; Martin used 296000)
+  - Training starts once the buffer has 5000 transitions (`learning_starts`), and the weights are updated every 4 frames instead of every frame
+  - Target network updated every 1000 frames (was 100)
+- The target network is copied from the main one before training starts (from Martin). Before, it stayed random until the first update at frame 100
+- Plotting (from Martin): Breakout episodes are very short (thousands of episodes per run) and their rewards are small integers, so plotting the reward of every episode gives an unreadable solid band. The plot now shows the moving average of the last 100 episodes (new function `moving_average`), the title shows the mean of the last 100 episodes (was 10) and the plot is redrawn every 2000 frames (was 200)
+- Test video (from Martin): MinAtar doesn't declare a frame rate, so `RecordVideo` used its default of 30 fps, which is too fast to follow the game. `test` now records at 8 fps
+- Colab install cell installs `gymnasium minatar` instead of `gymnasium[classic_control]`
+- MinAtar uses sticky actions by default (with probability 0.1 the environment repeats the previous action instead of the chosen one, so that the agent can't just memorize a sequence of actions). We keep it, as it is the standard setting and keeps our results comparable to other MinAtar results. Because of it, even the greedy test episode is random
+
+The hyperparameters of this notebook (learning rate, buffer size, epsilon, number of frames, `learning_starts`, training and target update frequencies) are the shared defaults for all the notebooks in `src/new-env/`: the upgrades and Rainbow must use the same values so that the comparison between methods is fair
