@@ -60,3 +60,9 @@ Each notebook in `src/new-env/` was generated from its CartPole version by apply
 
 ### 2. Double DQN
 - Copied as-is: the same lines of `compute_td_loss_our` are uncommented (choose the next action with the trainee model, evaluate it with the target model). No other change was needed
+
+### 3. Dueling Networks
+- Copied as-is: the `DuelingDQN` class (with the Double DQN target) and the unused `DQN` class kept to compare against later, as in CartPole
+- Adapted: `DuelingDQN` is a whole new class, so the changes made to the DQN class of Lab07 (learning rate, buffer size, epsilon, training loop, video) were also applied to it
+- Adapted: as in CartPole, `layers_A` and `layers_V` are two independent streams, each one a full copy of the base network. Since the base network now starts with a convolutional layer, each stream has its own `Conv2d` (they don't share a convolutional trunk, as a typical dueling network would). `forward` permutes the input once before passing it to both streams
+- Each stream is a full network, so training takes about twice as long as the other variants
