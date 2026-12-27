@@ -50,3 +50,10 @@ The DQN algorithm itself (vanilla max target in `compute_td_loss_our`) is untouc
 - MinAtar uses sticky actions by default (with probability 0.1 the environment repeats the previous action instead of the chosen one, so that the agent can't just memorize a sequence of actions). We keep it, as it is the standard setting and keeps our results comparable to other MinAtar results. Because of it, even the greedy test episode is random
 
 The hyperparameters of this notebook (learning rate, buffer size, epsilon, number of frames, `learning_starts`, training and target update frequencies) are the shared defaults for all the notebooks in `src/new-env/`: the upgrades and Rainbow must use the same values so that the comparison between methods is fair
+### How the upgrades were ported
+Each notebook in `src/new-env/` was generated from its CartPole version by applying the same changes made to Lab07 (environment, network, hyperparameters, plot, video), so the code of each upgrade is copied as-is from the CartPole notebook. We checked that the differences between each upgrade and Lab07 are the same in both environments. The only extra changes are listed below for each notebook.
+
+### 1. DQN + n_step
+- The `NStepReplayBuffer` class and the changes to the DQN class are the same as in CartPole
+- Adapted: the buffer is created with the new buffer size, `NStepReplayBuffer(100000, gamma=self.gamma)`
+- Adapted: the notebooks of the new environment are in `src/new-env/` but the tests are still in `src/tests/`, so the cell that runs them adds the parent folder to the path (`sys.path.append("..")`) before importing them
