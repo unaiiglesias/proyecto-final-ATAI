@@ -57,3 +57,6 @@ Each notebook in `src/new-env/` was generated from its CartPole version by apply
 - The `NStepReplayBuffer` class and the changes to the DQN class are the same as in CartPole
 - Adapted: the buffer is created with the new buffer size, `NStepReplayBuffer(100000, gamma=self.gamma)`
 - Adapted: the notebooks of the new environment are in `src/new-env/` but the tests are still in `src/tests/`, so the cell that runs them adds the parent folder to the path (`sys.path.append("..")`) before importing them
+
+### 2. Double DQN
+- Copied as-is: the same lines of `compute_td_loss_our` are uncommented (choose the next action with the trainee model, evaluate it with the target model). No other change was needed
