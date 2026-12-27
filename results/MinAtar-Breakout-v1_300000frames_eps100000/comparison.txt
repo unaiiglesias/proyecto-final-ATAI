@@ -1,0 +1,13 @@
+MinAtar-Breakout-v1_300000frames_eps100000  (no reward threshold)
+
+variant     seeds   test mean ± std  worst seed  solved  train avg  last 100 ep    solved@frame   time
+baseline       10         7.2 ± 0.8         6.1       -        2.1          6.1               -  1253s
+
+           seeds: number of runs
+ test mean ± std: test score (mean of 100 episodes), mean and std over seeds
+      worst seed: lowest test score of any seed
+          solved: seeds whose test score reaches the env's reward_threshold
+       train avg: average return over all training episodes: higher = learned sooner
+     last 100 ep: average return of the last 100 training episodes
+    solved@frame: median frame at which the training return (10-episode average) first reached the threshold, and in how many seeds it did
+            time: average training time per run

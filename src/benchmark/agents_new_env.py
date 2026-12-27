@@ -248,7 +248,7 @@ class BaselineDQN(nn.Module):
     def get_epsilon_value(self, frame_idx):
         epsilon_start = 1.0
         epsilon_final = 0.01
-        epsilon_decay = 100000
+        epsilon_decay = 25000
 
         epsilon = lambda frame_idx: epsilon_final + (epsilon_start - epsilon_final) * math.exp(-1. * frame_idx / epsilon_decay)
         return epsilon(frame_idx)
@@ -369,7 +369,7 @@ class NStepDQN(nn.Module):
     def get_epsilon_value(self, frame_idx):
         epsilon_start = 1.0
         epsilon_final = 0.01
-        epsilon_decay = 100000
+        epsilon_decay = 25000
 
         epsilon = lambda frame_idx: (
             epsilon_final
@@ -500,7 +500,7 @@ class DoubleDQN(nn.Module):
     def get_epsilon_value(self, frame_idx):
         epsilon_start = 1.0
         epsilon_final = 0.01
-        epsilon_decay = 100000
+        epsilon_decay = 25000
 
         epsilon = lambda frame_idx: (
             epsilon_final
@@ -642,7 +642,7 @@ class DuelingDoubleDQN(nn.Module):
     def get_epsilon_value(self, frame_idx):
         epsilon_start = 1.0
         epsilon_final = 0.01
-        epsilon_decay = 100000
+        epsilon_decay = 25000
 
         epsilon = lambda frame_idx: (
             epsilon_final
@@ -777,7 +777,7 @@ class PERDQN(nn.Module):
     def get_epsilon_value(self, frame_idx):
         epsilon_start = 1.0
         epsilon_final = 0.01
-        epsilon_decay = 100000
+        epsilon_decay = 25000
 
         epsilon = lambda frame_idx: (
             epsilon_final
@@ -930,7 +930,7 @@ class RainbowDQN(nn.Module):
     def get_epsilon_value(self, frame_idx):
         epsilon_start = 1.0
         epsilon_final = 0.01
-        epsilon_decay = 100000
+        epsilon_decay = 25000
 
         epsilon = lambda frame_idx: (
             epsilon_final

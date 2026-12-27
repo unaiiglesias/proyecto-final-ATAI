@@ -39,7 +39,7 @@ The DQN algorithm itself (vanilla max target in `compute_td_loss_our`) is untouc
 - Hyperparameters (from Martin), Breakout needs a much longer training than CartPole:
   - Learning rate 1e-4 (Adam default was 1e-3)
   - Replay buffer of 100000 (was 1000)
-  - Epsilon decay 100000 (was 500), both in the method and in the cell that plots it
+  - Epsilon decay 25000 (was 500), both in the method and in the cell that plots it. Martin used 100000; we chose 25000 with the test below
   - 300000 frames (was 25000; Martin used 296000)
   - Training starts once the buffer has 5000 transitions (`learning_starts`), and the weights are updated every 4 frames instead of every frame
   - Target network updated every 1000 frames (was 100)
@@ -48,6 +48,16 @@ The DQN algorithm itself (vanilla max target in `compute_td_loss_our`) is untouc
 - Test video (from Martin): MinAtar doesn't declare a frame rate, so `RecordVideo` used its default of 30 fps, which is too fast to follow the game. `test` now records at 8 fps
 - Colab install cell installs `gymnasium minatar` instead of `gymnasium[classic_control]`
 - MinAtar uses sticky actions by default (with probability 0.1 the environment repeats the previous action instead of the chosen one, so that the agent can't just memorize a sequence of actions). We keep it, as it is the standard setting and keeps our results comparable to other MinAtar results. Because of it, even the greedy test episode is random
+
+Epsilon decay test: 10 seeds of the baseline (300000 frames) for each decay value (results in `results/MinAtar-Breakout-v1_300000frames_eps<decay>/`):
+
+| Decay | Test reward (mean ± std over seeds) | Worst seed | Mean training reward | Last 100 training episodes |
+|---|---|---|---|---|
+| 25000 | 7.7 ± 0.8 | 6.4 | 3.6 | 7.2 |
+| 50000 | 7.9 ± 1.7 | 6.2 | 3.0 | 7.4 |
+| 100000 | 7.2 ± 0.8 | 6.1 | 2.1 | 6.1 |
+
+The test rewards are within the spread across seeds, so we chose 25000, which learns sooner (highest mean training reward) and is also the fastest to train (909 s per run on average, against 1074 s with 50000 and 1253 s with 100000).
 
 The hyperparameters of this notebook (learning rate, buffer size, epsilon, number of frames, `learning_starts`, training and target update frequencies) are the shared defaults for all the notebooks in `src/new-env/`: the upgrades and Rainbow must use the same values so that the comparison between methods is fair
 ### How the upgrades were ported
