@@ -71,3 +71,7 @@ Each notebook in `src/new-env/` was generated from its CartPole version by apply
 - Copied as-is: the `PrioritizedReplayBuffer` class and the changes to `compute_td_loss_our` (importance sampling weights in the loss and the call to `update_priorities`)
 - Adapted: the buffer is created with the new buffer size, `PrioritizedReplayBuffer(100000)`, and the test cells add the parent folder to the path (as in n-step)
 - Adapted: the loss tests in `src/tests/test_per.py` built the model with a CartPole state (4 values). `run_loss_tests` now takes an optional `state_shape` (by default the CartPole one, so the CartPole notebook doesn't change) and the new notebook calls it with `state_shape=(10, 10, 4)`. The buffer tests don't depend on the state, so they are used as they are
+
+### 5. Rainbow
+- Copied as-is: the `RainbowReplayBuffer` class (n-step + PER) and the combined changes to `compute_td_loss_our` (Double target, γⁿ, importance sampling weights and `update_priorities`)
+- Adapted: the same network change as in Dueling (each stream with its own `Conv2d`, `forward` permutes the input once), the new buffer size, `RainbowReplayBuffer(100000, gamma=self.gamma)`, and the test cell adds the parent folder to the path. This notebook wraps the Colab install cell in a string, so the test cell also imports `sys` itself
