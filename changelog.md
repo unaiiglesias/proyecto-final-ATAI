@@ -66,3 +66,8 @@ Each notebook in `src/new-env/` was generated from its CartPole version by apply
 - Adapted: `DuelingDQN` is a whole new class, so the changes made to the DQN class of Lab07 (learning rate, buffer size, epsilon, training loop, video) were also applied to it
 - Adapted: as in CartPole, `layers_A` and `layers_V` are two independent streams, each one a full copy of the base network. Since the base network now starts with a convolutional layer, each stream has its own `Conv2d` (they don't share a convolutional trunk, as a typical dueling network would). `forward` permutes the input once before passing it to both streams
 - Each stream is a full network, so training takes about twice as long as the other variants
+
+### 4. Prioritized Experience Replay
+- Copied as-is: the `PrioritizedReplayBuffer` class and the changes to `compute_td_loss_our` (importance sampling weights in the loss and the call to `update_priorities`)
+- Adapted: the buffer is created with the new buffer size, `PrioritizedReplayBuffer(100000)`, and the test cells add the parent folder to the path (as in n-step)
+- Adapted: the loss tests in `src/tests/test_per.py` built the model with a CartPole state (4 values). `run_loss_tests` now takes an optional `state_shape` (by default the CartPole one, so the CartPole notebook doesn't change) and the new notebook calls it with `state_shape=(10, 10, 4)`. The buffer tests don't depend on the state, so they are used as they are
