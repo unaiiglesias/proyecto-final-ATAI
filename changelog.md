@@ -75,3 +75,9 @@ Each notebook in `src/new-env/` was generated from its CartPole version by apply
 ### 5. Rainbow
 - Copied as-is: the `RainbowReplayBuffer` class (n-step + PER) and the combined changes to `compute_td_loss_our` (Double target, γⁿ, importance sampling weights and `update_priorities`)
 - Adapted: the same network change as in Dueling (each stream with its own `Conv2d`, `forward` permutes the input once), the new buffer size, `RainbowReplayBuffer(100000, gamma=self.gamma)`, and the test cell adds the parent folder to the path. This notebook wraps the Colab install cell in a string, so the test cell also imports `sys` itself
+
+### Benchmark (`src/benchmark/`)
+- `agents_new_env.py`: copies of the classes of the `src/new-env/` notebooks, made from `agents.py` with the same changes as the notebooks. We checked that every class trains exactly like its notebook class (same seed, same weights after 7000 frames)
+- `benchmark.py`: `--env MinAtar/Breakout-v1` uses the new agents (built with the whole shape of the state). The default number of frames depends on the environment (25000 for CartPole, 300000 for Breakout), and the results go to `results/MinAtar-Breakout-v1_300000frames/`
+- MinAtar has no `reward_threshold`, so the "solved" columns of the table show `-`
+- New option `--epsilon-decay`, only to test other exploration settings: it replaces the agents' epsilon schedule by the same formula with another decay (without changing the agents' code) and saves the results to a folder ending in `_eps<decay>`

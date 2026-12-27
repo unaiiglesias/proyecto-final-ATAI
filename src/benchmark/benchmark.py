@@ -7,14 +7,18 @@ Usage (from the repo root):
     uv run python src/benchmark/benchmark.py run                   # every variant, 10 seeds
     uv run python src/benchmark/benchmark.py run baseline rainbow  # only some variants
     uv run python src/benchmark/benchmark.py report                # table + plot from the saved results
-Options: --env (default CartPole-v1), --seeds, --frames, --jobs, --force (redo saved runs)
+    uv run python src/benchmark/benchmark.py run --env MinAtar/Breakout-v1  # the new environment
+Options: --env (default CartPole-v1), --seeds, --frames (default 25000 for CartPole, 300000 for
+MinAtar), --jobs, --force (redo saved runs), --epsilon-decay (only to test other exploration settings)
 
-The agents are copies of the notebook classes, in agents.py. To add a variant, copy its class there
-and add it to VARIANTS.
+The agents are copies of the notebook classes: agents.py for CartPole and agents_new_env.py for
+MinAtar Breakout (the notebooks in src/new-env/). To add a variant, copy its class there and add it to
+VARIANTS / VARIANTS_NEW_ENV.
 """
 
 import argparse
 import json
+import math
 import os
 import random
 import sys
@@ -26,27 +30,35 @@ import gymnasium
 import matplotlib
 
 matplotlib.use("Agg")  # only save plots to files, never open windows
+import agents
+import agents_new_env
 import matplotlib.pyplot as plt
 import numpy as np
 import torch
+from minatar.gym import register_envs
 
-from agents import (
-    BaselineDQN,
-    DoubleDQN,
-    DuelingDoubleDQN,
-    NStepDQN,
-    PERDQN,
-    RainbowDQN,
-)
+register_envs()  # makes the MinAtar environments available to gymnasium.make
 
-VARIANTS = {
-    "baseline": BaselineDQN,
-    "n-step": NStepDQN,
-    "double": DoubleDQN,
-    "dueling": DuelingDoubleDQN,
-    "per": PERDQN,
-    "rainbow": RainbowDQN,
+VARIANTS = {  # CartPole
+    "baseline": agents.BaselineDQN,
+    "n-step": agents.NStepDQN,
+    "double": agents.DoubleDQN,
+    "dueling": agents.DuelingDoubleDQN,
+    "per": agents.PERDQN,
+    "rainbow": agents.RainbowDQN,
 }
+VARIANTS_NEW_ENV = {  # MinAtar Breakout
+    "baseline": agents_new_env.BaselineDQN,
+    "n-step": agents_new_env.NStepDQN,
+    "double": agents_new_env.DoubleDQN,
+    "dueling": agents_new_env.DuelingDoubleDQN,
+    "per": agents_new_env.PERDQN,
+    "rainbow": agents_new_env.RainbowDQN,
+}
+
+
+def is_new_env(env_id):
+    return env_id.startswith("MinAtar/")
 RESULTS = Path(
     "results"
 )  # relative to where you run the script from: run it from the repo root
@@ -63,7 +75,7 @@ SMOOTHING = 10
 # ================================================================== running
 
 
-def run_one(variant, seed, env_id, frames, out_path):
+def run_one(variant, seed, env_id, frames, out_path, epsilon_decay=None):
     """Train one agent, test it on TEST_EPISODES episodes and save everything to out_path."""
     torch.set_num_threads(1)  # several runs go in parallel, one CPU core each
 
@@ -75,7 +87,17 @@ def run_one(variant, seed, env_id, frames, out_path):
     env.reset(seed=seed)
     env.action_space.seed(seed)
 
-    agent = VARIANTS[variant](env.observation_space.shape[0], env.action_space.n)
+    if is_new_env(env_id):
+        # The Breakout agents take the whole shape of the state, (10, 10, 4)
+        agent = VARIANTS_NEW_ENV[variant](env.observation_space.shape, env.action_space.n)
+    else:
+        agent = VARIANTS[variant](env.observation_space.shape[0], env.action_space.n)
+    if epsilon_decay is not None:
+        # Only to test other exploration settings: the same exponential schedule as the agents, but
+        # with another decay (so the agents' code doesn't change)
+        agent.get_epsilon_value = lambda frame_idx: 0.01 + (1.0 - 0.01) * math.exp(
+            -1.0 * frame_idx / epsilon_decay
+        )
     if hasattr(
         agent.replay_buffer, "rng"
     ):  # the PER buffers have their own random generator
@@ -105,7 +127,8 @@ def run_one(variant, seed, env_id, frames, out_path):
         "seed": seed,
         "env": env_id,
         "frames": frames,
-        "reward_threshold": env.spec.reward_threshold,  # return at which gymnasium considers the env solved
+        "reward_threshold": env.spec.reward_threshold,  # return at which gymnasium considers the env solved (None for MinAtar)
+        "epsilon_decay": epsilon_decay,  # None: the agent's own schedule
         "train_time": train_time,
         "train_episodes": episodes,
         "test_returns": test_returns,
@@ -122,7 +145,7 @@ def cmd_run(args, exp_dir):
         for seed in range(args.seeds):
             out_path = exp_dir / variant / f"seed_{seed}.json"
             if args.force or not out_path.exists():
-                todo.append((variant, seed, args.env, args.frames, out_path))
+                todo.append((variant, seed, args.env, args.frames, out_path, args.epsilon_decay))
 
     if not todo:
         print(
@@ -168,6 +191,8 @@ def summarize(variant, runs, threshold):
         returns = np.array([e[1] for e in r["train_episodes"]])
         train_avg.append(returns.mean())
         last_100.append(returns[-100:].mean())
+        if threshold is None:  # MinAtar has no threshold: there is no "solved"
+            continue
         reached = np.nonzero(smooth(returns) >= threshold)[
             0
         ]  # episodes where the smoothed return >= threshold
@@ -176,17 +201,23 @@ def summarize(variant, runs, threshold):
                 frames[reached[0]]
             )  # frame at which that happened for the first time
 
+    if threshold is None:
+        solved, solved_at_text = "-", "-"
+    else:
+        solved = f"{np.sum(test >= threshold)}/{len(runs)}"
+        solved_at_text = (
+            f"{np.median(solved_at):.0f} ({len(solved_at)}/{len(runs)})" if solved_at else "never"
+        )
+
     return [
         variant,
         len(runs),
         f"{test.mean():.1f} ± {test.std():.1f}",
         f"{test.min():.1f}",
-        f"{np.sum(test >= threshold)}/{len(runs)}",
+        solved,
         f"{np.mean(train_avg):.1f}",
         f"{np.mean(last_100):.1f}",
-        f"{np.median(solved_at):.0f} ({len(solved_at)}/{len(runs)})"
-        if solved_at
-        else "never",
+        solved_at_text,
         f"{np.mean([r['train_time'] for r in runs]):.0f}s",
     ]
 
@@ -272,7 +303,8 @@ def cmd_report(args, exp_dir):
         sys.exit(f"No results in {exp_dir}")
 
     threshold = next(iter(data.values()))[0]["reward_threshold"]
-    lines = [f"{exp_dir.name}  (solved = return >= {threshold})", ""]
+    solved_text = "no reward threshold" if threshold is None else f"solved = return >= {threshold}"
+    lines = [f"{exp_dir.name}  ({solved_text})", ""]
     lines += [format_row([name for name, _ in COLUMNS])]
     lines += [
         format_row(summarize(variant, runs, threshold))
@@ -300,7 +332,14 @@ def main():
     parser.add_argument("--env", default="CartPole-v1")
     parser.add_argument("--seeds", type=int, default=10)
     parser.add_argument(
-        "--frames", type=int, default=25000, help="training frames per run"
+        "--frames",
+        type=int,
+        help="training frames per run (default: 25000 for CartPole, 300000 for MinAtar)",
+    )
+    parser.add_argument(
+        "--epsilon-decay",
+        type=int,
+        help="only to test other exploration settings: use this decay instead of the agents' own",
     )
     parser.add_argument(
         "--jobs", type=int, default=max(1, os.cpu_count() - 2), help="runs in parallel"
@@ -312,7 +351,15 @@ def main():
     args.variants = args.variants or list(VARIANTS)
     sys.stdout.reconfigure(encoding="utf-8")  # so ± prints on Windows consoles
 
-    exp_dir = RESULTS / f"{args.env}_{args.frames}frames"
+    if args.frames is None:
+        args.frames = 300000 if is_new_env(args.env) else 25000
+
+    # e.g. results/CartPole-v1_25000frames or results/MinAtar-Breakout-v1_300000frames ("/" can't go
+    # in a folder name), with the epsilon decay at the end when it was changed
+    exp_name = f"{args.env.replace('/', '-')}_{args.frames}frames"
+    if args.epsilon_decay is not None:
+        exp_name += f"_eps{args.epsilon_decay}"
+    exp_dir = RESULTS / exp_name
     {"run": cmd_run, "report": cmd_report}[args.command](args, exp_dir)
 
 
