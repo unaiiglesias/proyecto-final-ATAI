@@ -56,7 +56,7 @@ class NoisyLinear(torch_nn.Module):
         self.w_mu.data.uniform_(-mu_range, mu_range) # sample from a uniform distribution
         self.w_sd.data.fill_(self.sd_init / math.sqrt(self.input_size))
         self.b_mu.data.uniform_(-mu_range, mu_range)
-        self.b_sd.data.fill_(self.sd_init / math.sqrt(self.output_size))
+        self.b_sd.data.fill_(self.sd_init / math.sqrt(self.input_size))  # As in the paper: same as the weights
         
     def sample_noise(self):
         # Sample the noise from a N(0, 1) distribution.

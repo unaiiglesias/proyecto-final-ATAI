@@ -86,6 +86,17 @@ Each notebook in `src/new-env/` was generated from its CartPole version by apply
 - Copied as-is: the `RainbowReplayBuffer` class (n-step + PER) and the combined changes to `compute_td_loss_our` (Double target, γⁿ, importance sampling weights and `update_priorities`)
 - Adapted: the same network change as in Dueling (each stream with its own `Conv2d`, `forward` permutes the input once), the new buffer size, `RainbowReplayBuffer(100000, gamma=self.gamma)`, and the test cell adds the parent folder to the path. This notebook wraps the Colab install cell in a string, so the test cell also imports `sys` itself
 
+### 7. Noisy Nets (from Dorronsoro)
+New method for the new environment: exploration with Noisy Nets (Fortunato et al., 2018) instead of epsilon-greedy
+- `src/benchmark/noisy.py` (from Dorronsoro):
+  - `NoisyLinear`: linear layer whose weights and biases are `mu + sigma * noise`, where `mu` and `sigma` are learned and the noise is factorised Gaussian (one noise vector for the inputs and one for the outputs, instead of one value per weight). In evaluation mode (`model.eval()`) it uses only `mu`
+  - `transform_to_noisy`: replaces every `nn.Linear` of a network by a `NoisyLinear` (the `Conv2d` stays as it is)
+  - `NoisyNet`: class that, put before an agent class (e.g. `class NoisyDoubleDQN(NoisyNet, DoubleDQN)`), turns it into its noisy version: it swaps the layers, creates a new optimizer for the new parameters, always acts greedily (epsilon = 0, the noise does the exploration) with new noise at each action, and draws new noise for both networks before each training batch
+- `agents.py` and `agents_new_env.py` (from Dorronsoro): 6 new agents, the noisy version of each method (`NoisyBaselineDQN` ... `NoisyRainbowDQN`). The target network of every agent is now created with `type(self)` so that the noisy agents get a noisy target network (no change for the other agents)
+- `benchmark.py` (from Dorronsoro): new variants `noisy-baseline`, `noisy-n-step`, `noisy-double`, `noisy-dueling`, `noisy-per` and `noisy-rainbow`. The agent is put in evaluation mode before the test, so the noisy agents are tested without noise (no change for the other agents, which have no layers that behave differently)
+- Fixes pushed by Dorronsoro: a typo in the optimizer name (`optimer`) that made every noisy agent fail when created, and a missing `()` in `self.sample_noise()` that kept the noise of the online network from being drawn again before each batch
+- The initial noise scale of the biases is now `0.5 / sqrt(number of inputs)`, the same as the weights, as in the paper (was `0.5 / sqrt(number of outputs)`)
+
 ### Benchmark (`src/benchmark/`)
 - `agents_new_env.py`: copies of the classes of the `src/new-env/` notebooks, made from `agents.py` with the same changes as the notebooks. We checked that every class trains exactly like its notebook class (same seed, same weights after 7000 frames)
 - `benchmark.py`: `--env MinAtar/Breakout-v1` uses the new agents (built with the whole shape of the state). The default number of frames depends on the environment (25000 for CartPole, 300000 for Breakout), and the results go to `results/MinAtar-Breakout-v1_300000frames/`
