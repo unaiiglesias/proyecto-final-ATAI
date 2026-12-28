@@ -112,7 +112,7 @@ class NoisyNet:
         super().__init__(n_inputs, n_outputs)
         transform_to_noisy(self)
         # Since Linear layers have been swapped with Noisy layers, optimizer needs to be updated.
-        lr = self.optimer.param_groups[0]["lr"]
+        lr = self.optimizer.param_groups[0]["lr"]
         self.optimizer = optim.Adam(self.parameters(), lr=lr)
         
     def sample_noise(self):
