@@ -130,6 +130,6 @@ class NoisyNet:
     
     def compute_td_loss_our(self, target_model):
         # The noise is resampled for every batch for both target and online models
-        self.sample_noise
+        self.sample_noise()
         target_model.sample_noise()
         return super().compute_td_loss_our(target_model)
