@@ -46,6 +46,12 @@ VARIANTS = {  # CartPole
     "dueling": agents.DuelingDoubleDQN,
     "per": agents.PERDQN,
     "rainbow": agents.RainbowDQN,
+    "noisy-baseline": agents.NoisyBaselineDQN,
+    "noisy-n-step": agents.NoisyNStepDQN,
+    "noisy-double": agents.NoisyDoubleDQN,
+    "noisy-dueling": agents.NoisyDuelingDoubleDQN,
+    "noisy-per": agents.NoisyPERDQN,
+    "noisy-rainbow": agents.NoisyRainbowDQN
 }
 VARIANTS_NEW_ENV = {  # MinAtar Breakout
     "baseline": agents_new_env.BaselineDQN,
@@ -54,6 +60,12 @@ VARIANTS_NEW_ENV = {  # MinAtar Breakout
     "dueling": agents_new_env.DuelingDoubleDQN,
     "per": agents_new_env.PERDQN,
     "rainbow": agents_new_env.RainbowDQN,
+    "noisy-baseline": agents_new_env.NoisyBaselineDQN,
+    "noisy-n-step": agents_new_env.NoisyNStepDQN,
+    "noisy-double": agents_new_env.NoisyDoubleDQN,
+    "noisy-dueling": agents_new_env.NoisyDuelingDoubleDQN,
+    "noisy-per": agents_new_env.NoisyPERDQN,
+    "noisy-rainbow": agents_new_env.NoisyRainbowDQN
 }
 
 
@@ -110,6 +122,7 @@ def run_one(variant, seed, env_id, frames, out_path, epsilon_decay=None):
     train_time = time.time() - start
 
     # Test: play TEST_EPISODES episodes always taking the best action (epsilon = 0)
+    agent.eval()
     test_returns = []
     for episode in range(TEST_EPISODES):
         state, _ = env.reset(
