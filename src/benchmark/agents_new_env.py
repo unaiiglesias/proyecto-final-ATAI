@@ -19,6 +19,8 @@ import numpy as np
 import torch
 from torch import autograd, nn, optim
 
+from noisy import NoisyNet
+
 Variable = lambda *args, **kwargs: autograd.Variable(*args, **kwargs)
 
 
@@ -310,7 +312,7 @@ class BaselineDQN(nn.Module):
         losses = []
         all_rewards = []
         episode_reward = 0
-        target_model = BaselineDQN(self.NUM_INPUTS, self.NUM_ACTIONS)
+        target_model = type(self)(self.NUM_INPUTS, self.NUM_ACTIONS)
         self.update_target(target_model)
         state, info = env.reset()
 
@@ -441,7 +443,7 @@ class NStepDQN(nn.Module):
         losses = []
         all_rewards = []
         episode_reward = 0
-        target_model = NStepDQN(self.NUM_INPUTS, self.NUM_ACTIONS)
+        target_model = type(self)(self.NUM_INPUTS, self.NUM_ACTIONS)
         self.update_target(target_model)
         state, info = env.reset()
 
@@ -572,7 +574,7 @@ class DoubleDQN(nn.Module):
         losses = []
         all_rewards = []
         episode_reward = 0
-        target_model = DoubleDQN(self.NUM_INPUTS, self.NUM_ACTIONS)
+        target_model = type(self)(self.NUM_INPUTS, self.NUM_ACTIONS)
         self.update_target(target_model)
         state, info = env.reset()
 
@@ -718,7 +720,7 @@ class DuelingDoubleDQN(nn.Module):
         losses = []
         all_rewards = []
         episode_reward = 0
-        target_model = DuelingDoubleDQN(self.NUM_INPUTS, self.NUM_ACTIONS)
+        target_model = type(self)(self.NUM_INPUTS, self.NUM_ACTIONS)
         self.update_target(target_model)
         state, info = env.reset()
 
@@ -860,7 +862,7 @@ class PERDQN(nn.Module):
         losses = []
         all_rewards = []
         episode_reward = 0
-        target_model = PERDQN(self.NUM_INPUTS, self.NUM_ACTIONS)
+        target_model = type(self)(self.NUM_INPUTS, self.NUM_ACTIONS)
         self.update_target(target_model)
         state, info = env.reset()
 
@@ -1020,7 +1022,7 @@ class RainbowDQN(nn.Module):
         losses = []
         all_rewards = []
         episode_reward = 0
-        target_model = RainbowDQN(self.NUM_INPUTS, self.NUM_ACTIONS)
+        target_model = type(self)(self.NUM_INPUTS, self.NUM_ACTIONS)
         self.update_target(target_model)
         state, info = env.reset()
 
@@ -1048,3 +1050,28 @@ class RainbowDQN(nn.Module):
                 self.update_target(target_model)
 
         return all_rewards
+
+
+'''
+The following agents are the same as the ones before, but using Noisy Nets (no epsilon greedy exploration)
+'''
+
+class NoisyBaselineDQN(NoisyNet, BaselineDQN):
+    pass
+
+class NoisyNStepDQN(NoisyNet, NStepDQN):
+    pass
+
+class NoisyDoubleDQN(NoisyNet, DoubleDQN):
+    pass
+
+
+class NoisyDuelingDoubleDQN(NoisyNet, DuelingDoubleDQN):
+    pass
+
+
+class NoisyPERDQN(NoisyNet, PERDQN):
+    pass
+
+class NoisyRainbowDQN(NoisyNet, RainbowDQN):
+    pass
