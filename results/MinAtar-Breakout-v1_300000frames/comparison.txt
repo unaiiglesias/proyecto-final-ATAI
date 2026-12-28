@@ -1,0 +1,24 @@
+MinAtar-Breakout-v1_300000frames  (no reward threshold)
+
+variant         seeds   test mean ± std  worst seed  solved  train avg  last 100 ep    solved@frame   time
+baseline           10         7.7 ± 0.8         6.4       -        3.6          7.2               -  2145s
+n-step             10         8.8 ± 1.3         7.5       -        4.1          8.8               -  2204s
+double             10         7.5 ± 0.8         6.3       -        3.5          7.2               -  2051s
+dueling            10         7.4 ± 1.1         6.3       -        3.7          7.3               -  1877s
+per                10         9.5 ± 1.8         7.8       -        4.0          8.5               -  5437s
+rainbow            10        14.0 ± 2.9         7.8       -        5.0         13.7               -  4462s
+noisy-baseline     10         7.7 ± 0.6         6.6       -        3.6          7.7               -  3125s
+noisy-n-step       10         8.9 ± 1.8         6.4       -        4.3          8.3               -  5623s
+noisy-double       10         7.4 ± 0.7         6.1       -        3.6          7.5               -  3157s
+noisy-dueling      10         6.3 ± 2.2         0.5       -        3.4          6.7               -  8185s
+noisy-per          10         9.0 ± 1.2         7.0       -        4.2          9.0               -  4262s
+noisy-rainbow      10        11.5 ± 3.3         3.4       -        5.1         11.3               -  6027s
+
+           seeds: number of runs
+ test mean ± std: test score (mean of 100 episodes), mean and std over seeds
+      worst seed: lowest test score of any seed
+          solved: seeds whose test score reaches the env's reward_threshold
+       train avg: average return over all training episodes: higher = learned sooner
+     last 100 ep: average return of the last 100 training episodes
+    solved@frame: median frame at which the training return (10-episode average) first reached the threshold, and in how many seeds it did
+            time: average training time per run

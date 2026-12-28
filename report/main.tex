@@ -27,17 +27,22 @@
     \section{Introduction}
 
     \subsection{Objective}
-    This project puts into practice several improvements over the Deep Q-Learning (DQN) method, initially aiming to boost performance on CartPole and later scaling up to MinAtar's Breakout (see Section~\ref{sec:future-work}). Our main goal is to evaluate how each of the Rainbow extensions described below affects standard DQN, both individually and when combined.
+    This project puts into practice several improvements over the Deep Q-Learning (DQN) method, first on CartPole and then on MinAtar's Breakout (see Section~\ref{sec:breakout-experiments}). Our main goal is to evaluate how each of the Rainbow improvements described below affects standard DQN, both individually and when combined. On Breakout, we also evaluate Noisy Nets, which replace $\varepsilon$-greedy exploration with learned noise in the network's weights.
 
     \section{The Problem}
     We started with the CartPole problem, where a pole is attached by an unactuated joint to a cart moving along a track. The goal is to keep the pole balanced upright by pushing the cart left or right. Since the environment already comes built into Gymnasium---the library we used in class---we figured it would be ideal for experimenting with algorithm tweaks without needing any extra environment setup.
 
-    All of the experiments in this report were run on CartPole. However, after analysing the results, we concluded that CartPole is not enough to properly evaluate every improvement, so we will have to change to a more complex environment, such as MinAtar's Breakout, for future deliverables (see Section~\ref{sec:future-work}).
+    However, after analysing our first results on CartPole, we concluded that it is not enough to properly evaluate every improvement (see Section~\ref{sec:cartpole-comparison}), so we repeated the experiments on a more complex environment, MinAtar's Breakout~\cite{minatar}.
 
     \section{Markov Decision Process}
 
     \subsection{CartPole}
-    The state is described by four continuous variables: cart position, cart velocity, pole angle, and pole angular velocity. The action space is discrete with just two actions: move left or move right. The agent gets a reward of $+1$ for every time step the pole stays upright, so an episode's return is simply its length. An episode ends when the pole angle exceeds a fixed threshold ($12^\circ$), when the cart leaves the track ($|x| > 2.4$), or when it hits the step limit ($500$ steps in \texttt{CartPole-v1}, or $200$ in \texttt{CartPole-v0}), with the task considered solved at an average return of $475$ (or $195$ for \texttt{CartPole-v0}) or higher. Because the state space is continuous, we thought CartPole would be a clean, lightweight benchmark for Deep Q-Learning and the Rainbow extensions. All of our experiments use \texttt{CartPole-v1}, but, as explained in the conclusions, we will have to change environment for future work.
+    The state is described by four continuous variables: cart position, cart velocity, pole angle, and pole angular velocity. The action space is discrete with just two actions: move left or move right. The agent gets a reward of $+1$ for every time step the pole stays upright, so an episode's return is simply its length. An episode ends when the pole angle exceeds a fixed threshold ($12^\circ$), when the cart leaves the track ($|x| > 2.4$), or when it hits the step limit ($500$ steps in \texttt{CartPole-v1}, or $200$ in \texttt{CartPole-v0}), with the task considered solved at an average return of $475$ (or $195$ for \texttt{CartPole-v0}) or higher. Because the state space is continuous, we thought CartPole would be a clean, lightweight benchmark for Deep Q-Learning and the Rainbow extensions. All of our CartPole experiments use \texttt{CartPole-v1}.
+
+    \subsection{MinAtar Breakout}
+    MinAtar~\cite{minatar} is a set of simplified versions of Atari games. In Breakout, the state is a $10 \times 10 \times 4$ grid of binary values: each of the 4 channels marks the cells that contain one kind of object (the paddle, the ball, the ball's trail, which shows the direction it is moving in, and the bricks). The agent chooses between three actions: move left, move right, or stay still. It gets a reward of $+1$ each time the ball breaks a brick, and $0$ otherwise, so the return of an episode is the number of bricks broken. The episode ends when the ball falls past the paddle; when every brick has been broken, a new row of bricks appears and the game goes on. Unlike CartPole, there is no step limit and no score at which the environment is considered solved.
+
+    We use \texttt{MinAtar/Breakout-v1} with its default sticky actions: with probability $0.1$, the environment repeats the previous action instead of the one chosen by the agent, so that the agent cannot just memorize a sequence of actions. Because of this, even the test episodes, where the agent acts greedily, are random.
 
     \section{Bellman Equation Formalization}
     In Deep Q-Learning, the optimal action-value function is approximated by a neural network $Q(s, a, \mathbf{w})$ with weights $\mathbf{w}$. We can write the update toward the target value for a state--action pair $(s, a)$ as:
@@ -380,8 +385,136 @@
     self.replay_buffer.update_priorities(indices, td_error.detach().numpy())
     \end{lstlisting}
 
+
+    \section{Noisy Nets}
+    \label{sec:noisy}
+    
+    \subsection{Idea and Motivation}
+    All of the methods described so far explore with an $\varepsilon$-greedy policy: with probability $\varepsilon$, the agent ignores its own policy and performs a random action. This exploration has to be tuned by hand (the $\varepsilon$ schedule), which gives us more hyperparameters to optimize, and it is the same in every state. To solve this, Noisy Nets, proposed by Fortunato et al.~\cite{noisynets}, replace $\varepsilon$-greedy exploration by adding noise to the weights and biases of the neural network. This noise determines the extent of the exploration, since a perturbation of the agent's weights directly changes the action it chooses. The magnitude of the noise is learned with gradient descent, so the agent itself adapts how much it explores.
+
+    \subsection{Noisy Networks}
+    Let $y = f_\theta(x)$ be a neural network with noisy parameters $\theta$. They are defined as
+    \begin{equation}
+        \theta \stackrel{\text{def}}{=} \mu + \Sigma \odot \varepsilon,
+    \end{equation}
+    where $\zeta = (\mu, \Sigma)$ are learnable parameters, $\varepsilon$ is a vector of zero-mean noise with fixed statistics and $\odot$ is element-wise multiplication (here $\varepsilon$ denotes noise, not the exploration rate of $\varepsilon$-greedy). The loss is taken in expectation over the noise, $\bar{L}(\zeta) = \mathbb{E}\left[L(\theta)\right]$, and the optimisation is performed over $\zeta$.
+    
+    \subsection{Noisy Linear Layer}
+    A linear layer with $p$ inputs and $q$ outputs computes
+    \begin{equation}
+        y = wx + b,
+    \end{equation}
+    with $x \in \mathbb{R}^p$, $w \in \mathbb{R}^{q \times p}$ and $b \in \mathbb{R}^q$. The corresponding noisy linear layer is
+    \begin{equation}
+        y \stackrel{\text{def}}{=} (\mu^w + \sigma^w \odot \varepsilon^w)\,x + \mu^b + \sigma^b \odot \varepsilon^b,
+    \end{equation}
+    where $\mu^w, \sigma^w \in \mathbb{R}^{q \times p}$ and $\mu^b, \sigma^b \in \mathbb{R}^q$ are learnable, and $\varepsilon^w \in \mathbb{R}^{q \times p}$ and $\varepsilon^b \in \mathbb{R}^q$ are random noise.
+
+    \subsubsection{Which noise is used?}
+    The original paper describes two possible noise distributions:
+    \begin{itemize}
+        \item \textbf{Independent Gaussian noise}: samples one noise value per weight and bias, that is, $pq + q$ random noise values per layer.
+        \item \textbf{Factorised Gaussian noise}: factorises the noise to reduce the number of random values to be sampled. Only $p$ values $\varepsilon_i$ for the inputs and $q$ values $\varepsilon_j$ for the outputs are sampled, and the noise of each weight and bias is obtained from them:
+        \begin{align}
+        \varepsilon^w_{i,j} &= f(\varepsilon_i)\, f(\varepsilon_j), \\
+        \varepsilon^b_{j} &= f(\varepsilon_j), \\
+        f(x) &= \operatorname{sgn}(x)\sqrt{|x|}.
+        \end{align}
+    \end{itemize} 
+    
+    We decided to use factorised Gaussian noise to significantly reduce the computational cost of our experiments, as the paper's authors also do for DQN.
+
+    \subsection{Implementation Details}
+    The \texttt{NoisyLinear} class implements a linear layer following the definition above. The values $\mu$ and $\sigma$ are stored as learnable parameters, and the noise values $\varepsilon_i$ and $\varepsilon_j$ as non-learnable tensors (buffers). The parameters are initialised as in the paper, where $p$ is the number of inputs of the layer:
+    \begin{equation}
+    \mu \sim \mathcal{U}\left[-\tfrac{1}{\sqrt{p}}, \tfrac{1}{\sqrt{p}}\right], \qquad
+    \sigma^w = \frac{\sigma_0}{\sqrt{p}}, \qquad
+    \sigma^b = \frac{\sigma_0}{\sqrt{p}}.
+    \end{equation}
+    As in the original paper, we set $\sigma_0 = 0.5$.
+
+    In the forward pass, shown in the following code, the noise (scaled by the learned standard deviations $\sigma$) is added to the weights during training, while only the means $\mu$ are used in evaluation mode. We use evaluation mode (\texttt{agent.eval()}) for the test, so the trained agents are tested without noise.
+    \begin{lstlisting}
+def forward(self, x):
+    if self.training:
+        in_eps = NoisyLinear._f(self.input_epsilon)
+        out_eps = NoisyLinear._f(self.output_epsilon)
+        weight = self.w_mu + self.w_sd * torch.outer(out_eps, in_eps)
+        bias = self.b_mu + self.b_sd * out_eps
+    else:
+        weight = self.w_mu
+        bias = self.b_mu
+    return torch_nn.functional.linear(x, weight=weight, bias=bias)
+\end{lstlisting}
+
+    \subsection{Noisy Agents}
+    
+    Adding Noisy Nets to each of the agents defined before only needs a few changes:
+    \begin{itemize}
+        \item Replace the linear layers with noisy linear layers. Only the linear layers become noisy: the convolutional layer that we use on Breakout (see Section~\ref{sec:breakout-setup}) stays deterministic.
+        \item Remove the $\varepsilon$-greedy exploration, which is no longer needed.
+        \item Sample new noise values $\varepsilon_i$ and $\varepsilon_j$ when needed: when selecting an action, and before computing the loss (for both the online and the target networks).
+    \end{itemize}
+
+    Instead of implementing every agent again with these changes, we wrote the \texttt{NoisyNet} class, which applies them to any of the existing agents.
+
+    \begin{lstlisting}
+def transform_to_noisy(module):
+    """
+    The function presents a shortcut in order to initialize our Noisy Net based agents, since substitutes 
+    the Torch.nn.Linear() modules by NoisyLinear.
+    """
+    for n, c in module.named_children():
+        if isinstance(c, torch_nn.Linear):
+            setattr(module, n, NoisyLinear(c.in_features, c.out_features))
+        else:
+            transform_to_noisy(c)
+            
+
+class NoisyNet:
+    """
+    A class used to rewrite the methods that need to be changed so that Noisy Net implementation works.
+    With it, in order to obtain a NoisyDoubleDQN agent, we'll only need to create that class being the mixture
+    NoisyNet and DoubleDQN class.
+    """
+    
+    def __init__(self, n_inputs, n_outputs):
+        super().__init__(n_inputs, n_outputs)
+        transform_to_noisy(self)
+        # Since Linear layers have been swapped with Noisy layers, optimizer needs to be updated.
+        lr = self.optimizer.param_groups[0]["lr"]
+        self.optimizer = optim.Adam(self.parameters(), lr=lr)
+        
+    def sample_noise(self):
+        """
+        Used to perform the noise sample of the Noisy Layers
+        """
+        for module in self.modules():
+            if isinstance(module, NoisyLinear):
+                module.sample_noise()
+    
+    def act(self, state, epsilon=0):
+        self.sample_noise()
+        # The exploration is made without epsilon value, since the exploration "noise" is already added with Noise Layers
+        return super().act(state, 0)
+    
+    def compute_td_loss_our(self, target_model):
+        # The noise is resampled for every batch for both target and online models
+        self.sample_noise()
+        target_model.sample_noise()
+        return super().compute_td_loss_our(target_model)
+    \end{lstlisting}
+
+    With the \texttt{NoisyNet} class, there is no need to duplicate code: each noisy agent inherits from \texttt{NoisyNet} and from the agent it modifies. Since \texttt{NoisyNet} comes first, its methods run first and then call the original ones with \texttt{super()}. For example:
+
+    \begin{lstlisting}
+class NoisyRainbowDQN(NoisyNet, RainbowDQN):
+    pass
+\end{lstlisting}
+    
+
     \section{CartPole: Experiments}
-    \label{sec:experiments}
+    \label{sec:cartpole-experiments}
 
     \subsection{Experimental Setup}
     Our first comparisons were made with a single training run per method, testing the trained agent on a single rendered episode. We soon noticed that two runs of the same method with different random seeds could give very different results, so those comparisons were not reliable. To compare the methods properly, we wrote a small benchmark script (\texttt{src/benchmark/benchmark.py}). The agent classes and replay buffers are copied from the notebooks into \texttt{src/benchmark/agents.py} without changing the algorithms; the only difference is that the training function returns the episode rewards instead of plotting them.
@@ -411,8 +544,6 @@
         \item \textbf{Solved@frame:} median frame at which the training return (averaged over 10 episodes) first reached 475, and in how many seeds it did.
         \item \textbf{Time:} average training time per run.
     \end{itemize}
-
-    % TODO: add the exploration of the n hyperparameter
 
     \subsection{Results}
     Figure~\ref{fig:comparison} shows the results of the 60 runs. On the left, the training curves: the return of each episode, averaged over 10 episodes, plotted as the mean $\pm$ one standard deviation over the 10 seeds. On the right, the test score of every seed. Table~\ref{tab:results} summarizes the metrics.
@@ -455,7 +586,8 @@
 
     \textbf{Rainbow.} Rainbow is the best method: 9 of the 10 seeds solved the environment in the test, and all 10 reached 475 during training, at a median frame of 11,264. Its training curve is very close to the $n$-step one.
 
-    \subsection{method comparison}
+    \subsection{Method Comparison}
+    \label{sec:cartpole-comparison}
     The only improvement that really helps in CartPole is $n$-step. Rainbow is the best method mainly because it includes $n$-step. In CartPole, the agent gets a reward of $+1$ on every step, so the only useful information is when the pole falls. With 1-step targets, that information moves back only one step per update (and the target network is only updated every 100 frames), while with $n = 3$ it moves back three steps at a time, so the agent learns much faster which states lead to the pole falling.
 
     The other improvements are meant to solve problems that CartPole does not really have:
@@ -469,9 +601,10 @@
 
     Finally, Rainbow solved more seeds than $n$-step in the test (9/10 against 6/10), which suggests that the other improvements make the agent more stable when combined with $n$-step. However, the difference is small (with 10 seeds it could be just luck), and checking it would need an ablation study (adding each improvement to $n$-step one at a time).
 
-    \section{Stable-Baselines3}
+
+    \section{CartPole: Stable-Baselines3}
     \label{sec:sb3}
-    Finally, we solved the same CartPole problem with Stable-Baselines3 (SB3)~\cite{sb3}, a library with reliable implementations of many RL algorithms, instead of our own code (notebook \texttt{src/6. Stable-Baselines3.ipynb}). We compared three of its methods:
+    We also solved the same CartPole problem with Stable-Baselines3 (SB3)~\cite{sb3}, a library with reliable implementations of many RL algorithms, instead of our own code (notebook \texttt{src/6. Stable-Baselines3.ipynb}). We compared three of its methods:
     \begin{itemize}
         \item \textbf{DQN}, with the same hyperparameters as our baseline.
         \item \textbf{DQN with $n$-step returns}, which SB3 includes since version 2.7.0 (\texttt{n\_steps=3}).
@@ -542,20 +675,139 @@
     Comparing with our own implementation, SB3's DQN got a perfect test score with seed 0, while our baseline got 351.2 with the same seed. With a single seed this does not show that SB3's DQN is better, but the Huber loss and the gradient clipping make the updates more stable, which could help against the drops in performance that we saw. Checking it would need running SB3 with the same 10 seeds as our benchmark.
 
 
+    \section{Breakout: Experiments}
+    \label{sec:breakout-experiments}
+
+    \subsection{Experimental Setup}
+    \label{sec:breakout-setup}
+    We ported every notebook to Breakout (folder \texttt{src/new-env/}). The code of each improvement is the same as in CartPole; the only changes are the environment, the network, the hyperparameters and the plots, and they are the same in every notebook. Noisy Nets have their own notebook (\texttt{7. Noisy Nets.ipynb}), and the benchmark script includes the noisy version of each of the six methods, built with the \texttt{NoisyNet} class.
+
+    The experimental setup is the same as in CartPole: every method was trained 10 times with different random seeds (0 to 9), and after training, each agent was tested on 100 episodes with a greedy policy ($\varepsilon = 0$, or without noise for the noisy agents). All of the methods share the same hyperparameters, but they are different from the ones we used in CartPole, since Breakout needs a larger network, a bigger replay buffer and much longer training:
+    \begin{itemize}
+        \item \textbf{Environment:} \texttt{MinAtar/Breakout-v1}, with sticky actions.
+        \item \textbf{Methods:} baseline DQN, $n$-step DQN, Double DQN, Dueling DQN (on top of Double DQN), DQN with PER, and Rainbow, plus the Noisy Nets version of each of them.
+        \item \textbf{Network architecture:} since the state is an image, we added a convolutional layer before the multilayer perceptron: a convolution with 32 filters of size $3 \times 3$ (stride 1, padding 1) and a ReLU, followed by $3200 \rightarrow 128 \rightarrow 128 \rightarrow 3$ fully connected layers with ReLU activations. The Dueling and Rainbow networks have two copies of it, one for each stream, which do not share any layer.
+        \item \textbf{Optimizer:} Adam with a learning rate of $10^{-4}$.
+        \item \textbf{Discount factor:} $\gamma = 0.99$.
+        \item \textbf{Batch size:} 32.
+        \item \textbf{Replay buffer capacity:} 100,000 transitions.
+        \item \textbf{Exploration:} $\varepsilon$-greedy with exponential decay from $\varepsilon = 1.0$ to $0.01$, following $\varepsilon(f) = 0.01 + 0.99\,e^{-f/25000}$, where $f$ is the frame index (see Section~\ref{sec:breakout-epsilon}). The noisy versions do not use $\varepsilon$: they explore only through the noise of their weights, with $\sigma_0 = 0.5$.
+        \item \textbf{Target network update:} hard copy of the weights every 1,000 frames.
+        \item \textbf{Learning schedule:} the replay buffer is first filled with 5,000 transitions, and from then on there is one gradient update every 4 frames.
+        \item \textbf{Method hyperparameters:} $n = 3$ for $n$-step and Rainbow; $\kappa = 0.6$ and $\beta = 0.4$ for PER and Rainbow.
+        \item \textbf{Training length:} 300,000 frames per run.
+        \item \textbf{Repetitions:} 10 runs per method, 120 runs in total.
+    \end{itemize}
+
+    For each method we measured:
+    \begin{itemize}
+        \item \textbf{Test score:} mean return of the 100 test episodes, averaged over the 10 seeds (with its standard deviation), and the score of the worst seed.
+        \item \textbf{Train avg:} average return over all of the training episodes. A higher value means that the agent learned sooner.
+        \item \textbf{Last 100 ep:} average return of the last 100 training episodes.
+    \end{itemize}
+    Breakout has no score at which it is considered solved, so unlike in CartPole there are no ``solved'' metrics. We do not compare training times either: the runs were split between several cloud machines with different CPUs and a different number of runs in parallel, so the time of a run depends more on the machine it ran on than on the method.
+
+    \subsection{Choosing the Exploration Schedule}
+    \label{sec:breakout-epsilon}
+    The decay of $\varepsilon$ has a much bigger effect in Breakout than in CartPole, since training is 12 times longer. With the CartPole decay (500 frames), $\varepsilon$ would reach its minimum within the first few thousand of the 300,000 frames. Before running the final experiments, we trained the baseline with three different decays, with 10 seeds each:
+
+    \begin{table}[H]
+        \centering
+        \begin{tabular}{lcccc}
+            \hline
+            Decay & Test score & Worst seed & Train avg & Last 100 ep \\
+            \hline
+            25,000 & $7.7 \pm 0.8$ & 6.4 & 3.6 & 7.2 \\
+            50,000 & $7.9 \pm 1.7$ & 6.2 & 3.0 & 7.4 \\
+            100,000 & $7.2 \pm 0.8$ & 6.1 & 2.1 & 6.1 \\
+            \hline
+        \end{tabular}
+        \caption{Baseline DQN on Breakout with different $\varepsilon$ decays (10 seeds each).}
+        \label{tab:breakout-epsilon}
+    \end{table}
+
+    The differences in the test score are smaller than the variation between seeds, so we chose a decay of 25,000 frames, which learns sooner (highest train avg) and, unlike 50,000, has a small variation between seeds.
+
+    \subsection{Results}
+    Figure~\ref{fig:breakout-comparison} shows the results of the 120 runs, in the same format as in CartPole. Each noisy method is drawn with a dashed line of the same color as its $\varepsilon$-greedy version. Table~\ref{tab:breakout-results} summarizes the metrics.
+
+    \begin{figure}[H]
+        \centering
+        \includegraphics[width=\linewidth]{breakout/comparison.png}
+        \caption{Training curves (left) and test scores per seed (right) of every method on \texttt{MinAtar/Breakout-v1}, 10 seeds and 300,000 frames per run. Dashed lines: Noisy Nets versions.}
+        \label{fig:breakout-comparison}
+    \end{figure}
+
+    \begin{table}[H]
+        \centering
+        \begin{tabular}{lcccc}
+            \hline
+            Method & Test score & Worst seed & Train avg & Last 100 ep \\
+            \hline
+            Baseline & $7.7 \pm 0.8$ & 6.4 & 3.6 & 7.2 \\
+            $n$-step & $8.8 \pm 1.3$ & 7.5 & 4.1 & 8.8 \\
+            Double & $7.5 \pm 0.8$ & 6.3 & 3.5 & 7.2 \\
+            Dueling & $7.4 \pm 1.1$ & 6.3 & 3.7 & 7.3 \\
+            PER & $9.5 \pm 1.8$ & 7.8 & 4.0 & 8.5 \\
+            Rainbow & $14.0 \pm 2.9$ & 7.8 & 5.0 & 13.7 \\
+            \hline
+            Noisy baseline & $7.7 \pm 0.6$ & 6.6 & 3.6 & 7.7 \\
+            Noisy $n$-step & $8.9 \pm 1.8$ & 6.4 & 4.3 & 8.3 \\
+            Noisy Double & $7.4 \pm 0.7$ & 6.1 & 3.6 & 7.5 \\
+            Noisy Dueling & $6.3 \pm 2.2$ & 0.5 & 3.4 & 6.7 \\
+            Noisy PER & $9.0 \pm 1.2$ & 7.0 & 4.2 & 9.0 \\
+            Noisy Rainbow & $11.5 \pm 3.3$ & 3.4 & 5.1 & 11.3 \\
+            \hline
+        \end{tabular}
+        \caption{Results on \texttt{MinAtar/Breakout-v1} (10 seeds per method).}
+        \label{tab:breakout-results}
+    \end{table}
+
+    \textbf{Baseline DQN.} The baseline learns to play, reaching an average of 7.7 bricks per test episode. Its training curve is still rising at the end of the 300,000 frames, as are the curves of every other method, so none of them has finished learning.
+
+    \textbf{$n$-step DQN.} $n$-step returns improve the test score to 8.8, and its worst seed (7.5) is better than the baseline's (6.4). Unlike in CartPole, it is not the best single improvement.
+
+    \textbf{Double DQN and Dueling DQN.} Neither of them improves on the baseline: their test scores (7.5 and 7.4) and training curves are almost identical to the baseline's.
+
+    \textbf{PER.} PER is the best single improvement on Breakout, with a test score of 9.5, while in CartPole it was one of the worst.
+
+    \textbf{Rainbow.} Rainbow is by far the best method: its test score of 14.0 is almost twice the baseline's, and its training curve separates from the rest after about 100,000 frames. It also has the largest variation between seeds (from 7.8 to 18.0).
+
+    \textbf{Noisy Nets.} Replacing $\varepsilon$-greedy exploration with Noisy Nets did not improve any of the methods. The noisy baseline, $n$-step and Double DQN get the same test scores as their $\varepsilon$-greedy versions ($7.7$, $8.9$ and $7.4$, against $7.7$, $8.8$ and $7.5$, Table~\ref{tab:breakout-results}); the noisy baseline and Double DQN vary slightly less between seeds, and the noisy $n$-step varies more (its seeds go from $6.4$ to $12.6$). The noisy PER is slightly worse ($9.0$ against $9.5$). The noisy Dueling DQN is worse ($6.3$ against $7.4$) because of one seed (seed 6) that never learned: its training return stays at about $0.5$ for the whole run, and its test score is $0.5$. Without it, the noisy Dueling DQN's average would be $7.0$, close to Dueling's. The biggest difference is in Rainbow: the noisy Rainbow learns faster at the beginning (its training curve is above Rainbow's until about 170,000 frames), but it ends lower, with a test score of $11.5$ against $14.0$. Part of the difference comes from one seed (seed 3), which got a test score of only $3.4$; without it, the noisy Rainbow's average would be $12.4$, still below Rainbow. These two seeds are the only runs of the 120 that clearly failed: the worst seed of every $\varepsilon$-greedy method scored at least $6.3$, and the next lowest score of all ($4.8$) is another noisy Dueling seed, which learned more slowly than the rest.
+
+    \subsection{Method Comparison}
+    \label{sec:breakout-comparison}
+    The results on Breakout are very different from the ones on CartPole, which confirms that CartPole was not enough to evaluate the improvements:
+    \begin{itemize}
+        \item \textbf{PER} goes from being one of the worst methods in CartPole to the best single improvement. This matches what we expected in CartPole's analysis: in Breakout the reward is sparse (only when a brick is broken), and the replay buffer is 100 times bigger, so the transitions with useful information are rare and PER helps the agent replay them more often.
+        \item \textbf{$n$-step} still helps, but less than in CartPole. In Breakout, a brick is broken several steps after the paddle hits the ball, so propagating the reward faster is still useful, but it is no longer the main difficulty of the environment.
+        \item \textbf{Double DQN} still does not help. With only three actions, the overestimation caused by the $\max$ operator is probably small.
+        \item \textbf{Dueling networks} do not help either, even though Breakout has many states where the action does not matter (while the ball is far from the paddle). One possible reason is that our two streams do not share any layer, unlike in the original architecture, so the value stream does not help the advantage stream learn better features.
+        \item \textbf{Rainbow} gains much more than the sum of the individual improvements: $n$-step and PER improve the baseline by $1.1$ and $1.8$, while Rainbow improves it by $6.3$. In CartPole, Rainbow was the best method mainly because of $n$-step; in Breakout, it is the combination of improvements that makes the difference.
+    \end{itemize}
+
+    As for Noisy Nets, we believe that they do not help because exploration is not the main difficulty of MinAtar Breakout. With our schedule, $\varepsilon$ falls below $0.05$ after about 80,000 frames, and the sticky actions keep adding randomness to the agent's behaviour, so the $\varepsilon$-greedy agents already explore enough. The advantage of Noisy Nets is that the amount of exploration does not have to be tuned by hand, but we had already tuned the $\varepsilon$ schedule (Section~\ref{sec:breakout-epsilon}). Noisy Nets also add noise to the targets (the target network is noisy too), which may explain why the noisy Rainbow ends lower, and why the only two seeds that failed (one of the noisy Rainbow and one of the noisy Dueling DQN) both use Noisy Nets. With only 10 seeds per method, though, two failed runs are not enough to tell whether Noisy Nets make failures more likely.
+
     \section{Conclusions}
-    In this project, we implemented the improvements that make up Rainbow (Double DQN, $n$-step returns, Dueling networks and Prioritized Experience Replay) on top of a standard DQN, both one by one and all together, and compared them on CartPole with 10 seeds per method.
+    In this project, we implemented the improvements that make up Rainbow (Double DQN, $n$-step returns, Dueling networks and Prioritized Experience Replay) on top of a standard DQN, both one by one and all together, and compared them with 10 seeds per method, first on CartPole and then on MinAtar's Breakout. On Breakout, we also compared each method with its Noisy Nets version.
 
-    Our results only partly match what we expected. $n$-step returns and Rainbow learn around twice as fast as the baseline, and Rainbow is the best method overall. However, Double DQN, Dueling networks and PER do not improve on the baseline, and Double DQN is even slightly worse. Combining the improvements does help, but most of the gain comes from $n$-step.
+    On CartPole, our results only partly matched what we expected. $n$-step returns and Rainbow learn around twice as fast as the baseline, and Rainbow is the best method overall. However, Double DQN, Dueling networks and PER do not improve on the baseline, and Double DQN is even slightly worse. Combining the improvements does help, but most of the gain comes from $n$-step. The reason is not that the improvements are useless, but that each of them is designed for a specific problem. The main difficulty of CartPole is propagating the information of the pole falling back to earlier states, which is exactly what $n$-step solves, while the problems that Double DQN, Dueling networks and PER solve barely appear in it. As for the drops in performance that we saw, they are better explained by the small replay buffer than by overfitting.
 
-    The reason is not that the improvements are useless, but that each of them is designed for a specific problem. The main difficulty of CartPole is propagating the information of the pole falling back to earlier states, which is exactly what $n$-step solves. The problems that Double DQN, Dueling networks and PER solve barely appear in CartPole.
+    Breakout confirmed this analysis. With sparse rewards and a large replay buffer, PER became the best single improvement, $n$-step still helped, and Rainbow was by far the best method, with a gain much larger than the sum of the individual improvements. Double DQN and Dueling networks still did not improve on the baseline. In other words, which improvements are useful depends on the environment, and a method should not be judged on a single, simple environment.
 
-    We also learned that a single run is not enough to compare RL methods. Our first comparisons, made with one run per method, gave misleading conclusions, and the variance between seeds is large enough that even with 10 seeds small differences could be just luck. Finally, the test score saturates at 500, so how fast each method learns turned out to be a better metric than the final score.
+    Noisy Nets did not improve any of the methods on Breakout: most of the noisy versions performed the same as their $\varepsilon$-greedy versions, the noisy Rainbow was worse, and two of the noisy runs failed to learn. Since we had already tuned the $\varepsilon$ schedule and Breakout does not need much exploration, there was little for Noisy Nets to improve. Their advantage of not needing an $\varepsilon$ schedule would matter more in environments where exploration is harder, or where the schedule has not been tuned.
+
+    We also learned that a single run is not enough to compare RL methods. Our first comparisons, made with one run per method, gave misleading conclusions, and the variance between seeds is large enough that even with 10 seeds small differences could be just luck. On CartPole, the test score saturates at 500, so how fast each method learns turned out to be a better metric than the final score; on Breakout, where there is no maximum score, the test score was enough to separate the methods.
 
     \section{Future Work}
     \label{sec:future-work}
-    In our previous report, one of our conclusions was that CartPole is too simple and that the extra complexity of the improvements made the agent overfit. With the new experiments we can make this more precise. CartPole is not too easy to learn (the baseline only solves it in 6 of the 10 seeds within 25,000 frames), but its difficulty is of a different kind: it is about propagating rewards and keeping training stable, which is what $n$-step improves. It does not have many actions or noisy values (where Double DQN helps), states where the action does not matter (where Dueling networks help), or sparse rewards in a large buffer (where PER helps). As for the drops in performance, they are better explained by the small replay buffer than by overfitting.
-
-    Because of this, we have concluded that we have to change to a more complex environment to properly check whether the improvements are useful. For the last deliverable, we plan to move to MinAtar's Breakout~\cite{minatar}, a simplified version of the Atari game with a $10 \times 10$ grid as state and three actions, which keeps the main challenges of Atari games without their computational cost. For the comparison to be fair, every method will use the same hyperparameters and several seeds, and we will use a bigger replay buffer.
+    \begin{itemize}
+        \item \textbf{Longer training:} the training curves of every method on Breakout were still rising after 300,000 frames, so none of them had finished learning. Training for longer would show whether the differences between methods grow or shrink.
+        \item \textbf{Ablation study:} Rainbow gained much more than the sum of its parts on Breakout. Removing one improvement at a time from Rainbow (instead of adding them one at a time to DQN) would show which combinations are responsible for that gain.
+        \item \textbf{Dueling architecture:} our Dueling network has two completely separate streams. Sharing the convolutional and first fully connected layers between the streams, as in the original architecture, could make Dueling networks useful on Breakout.
+        \item \textbf{Noisy Nets:} we only tried $\sigma_0 = 0.5$ and factorised noise. Trying other values of $\sigma_0$, or the noisy versions in environments where exploration is harder (such as other MinAtar games), would show when Noisy Nets are worth using.
+        \item \textbf{More seeds and environments:} with 10 seeds, some of the differences between methods are within the variation between seeds. More seeds, and the other MinAtar games, would make the comparison more reliable.
+    \end{itemize}
 
     \section{Individual Contribution}
     \begin{table}[H]
@@ -566,13 +818,13 @@
             \hline
             \multicolumn{2}{|c|}{Task} & Unai Iglesias & Unai Dorronsoro & Martin del Rey \\
             \hline
-            Implementation & Percentage & 70\% & 0\% & 30\% \\
+            Implementation & Percentage & 55\% & 20\% & 25\% \\
             \cline{2-5}
-                        & Explanation & Base repository setup, $n$-step, PER, Rainbow and Stable-Baselines3. & Will work on the next deliverable (see below). & Double DQN and Dueling networks. Also working on the change of environment (MinAtar Breakout) for the last deliverable. \\
+                        & Explanation & Base repository setup, $n$-step, PER, Rainbow, Stable-Baselines3 and the port of every method to MinAtar Breakout. & Noisy Nets and the noisy version of every method. & Double DQN and Dueling networks, and the first version of the MinAtar Breakout environment code, which the Breakout notebooks reuse. \\
             \hline
-            Experiments & Percentage & 50\% & 0\% & 50\% \\
+            Experiments & Percentage & 40\% & 20\% & 40\% \\
             \cline{2-5}
-                        & Explanation & Automated benchmark scripts and the aggregated final experiments included in this report. & Will work on the next deliverable (see below). & Original idea of the experimentation graphs and manual testing. \\
+                        & Explanation & Automated benchmark scripts and the aggregated final experiments included in this report. & Testing suite for the noisy variants. & Original idea of the experimentation graphs and manual testing. \\
             \hline
             Documentation & Percentage & 20\% & 30\% & 50\% \\
             \cline{2-5}
@@ -583,7 +835,7 @@
         \label{tab:contribution}
     \end{table}
 
-    Unai Dorronsoro contributed less to this deliverable because the group decided that he will carry most of the work of the last (optional) deliverable. In it, he will implement and test custom methods that go well beyond the scope of what has been taught in class. As well as work on the new environment (MinAtar Breakout) and its experimentation.
+    Unai Dorronsoro's share of the implementation is smaller because the group decided that he would focus on extending the project beyond what was taught in class: he implemented Noisy Nets (Section~\ref{sec:noisy}) and the noisy version of every method, which we tested on MinAtar Breakout.
 
     \section{Use of LLMs}
     During this project we used Claude~\cite{claude}, an AI assistant developed by Anthropic, for the following tasks:
@@ -597,6 +849,11 @@
     No AI assistant was used to develop the core functionality of the methods. The code in the notebooks where the methods are implemented (Double DQN, $n$-step returns, Dueling networks, PER and Rainbow) was entirely written by us. AI was only used to review that code and to provide the test suite, never to write the core logic.
 
     \begin{thebibliography}{9}
+    \bibitem{noisynets}
+    M.~Fortunato, M.~G.~Azar, B.~Piot, J.~Menick, I.~Osband, A.~Graves, V.~Mnih, R.~Munos, D.~Hassabis, O.~Pietquin, C.~Blundell and S.~Legg.
+    \newblock Noisy networks for exploration.
+    \newblock In \emph{International Conference on Learning Representations (ICLR)}, 2018.
+    
     \bibitem{sb3}
     A.~Raffin, A.~Hill, A.~Gleave, A.~Kanervisto, M.~Ernestus and N.~Dormann.
     \newblock Stable-Baselines3: Reliable reinforcement learning implementations.

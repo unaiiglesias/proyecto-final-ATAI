@@ -204,6 +204,14 @@ def test_priorities_stay_aligned_when_full(cls):
 # --------------------------------------------------------------------------- learner
 
 BATCH = 8
+# Shape of the states used by the loss tests. run_loss_tests can change it to test a model that takes
+# another kind of state (e.g. the (10, 10, 4) images of MinAtar Breakout)
+LOSS_STATE_SHAPE = (STATE_DIM,)
+
+
+def _num_inputs():
+    """What the model receives as num_inputs: the length of the state, or its whole shape for images."""
+    return LOSS_STATE_SHAPE[0] if len(LOSS_STATE_SHAPE) == 1 else LOSS_STATE_SHAPE
 
 
 class _FakeBuffer:
@@ -211,8 +219,8 @@ class _FakeBuffer:
 
     def __init__(self, weights=None):
         rng = np.random.default_rng(0)
-        self.state = rng.normal(size=(BATCH, STATE_DIM)).astype(np.float32)
-        self.next_state = rng.normal(size=(BATCH, STATE_DIM)).astype(np.float32)
+        self.state = rng.normal(size=(BATCH, *LOSS_STATE_SHAPE)).astype(np.float32)
+        self.next_state = rng.normal(size=(BATCH, *LOSS_STATE_SHAPE)).astype(np.float32)
         self.action = tuple(int(a) for a in rng.integers(0, NUM_ACTIONS, BATCH))
         self.reward = tuple(float(r) for r in rng.normal(scale=3.0, size=BATCH))
         self.done = (False, True, False, False, True, False, False, False)
@@ -237,8 +245,8 @@ class _FakeBuffer:
 
 def _setup(model_cls, weights=None, lr=0.0):
     _seed()
-    model = model_cls(STATE_DIM, NUM_ACTIONS)
-    target = model_cls(STATE_DIM, NUM_ACTIONS)  # different random weights
+    model = model_cls(_num_inputs(), NUM_ACTIONS)
+    target = model_cls(_num_inputs(), NUM_ACTIONS)  # different random weights
     model.batch_size = BATCH
     model.replay_buffer = _FakeBuffer(weights)
     model.optimizer = optim.SGD(model.parameters(), lr=lr)
@@ -339,16 +347,16 @@ def test_loss_updates_only_online_network(model_cls, buffer_cls, double):
 
 def test_loss_with_real_buffer(model_cls, buffer_cls, double):
     _seed()
-    model = model_cls(STATE_DIM, NUM_ACTIONS)
-    target = model_cls(STATE_DIM, NUM_ACTIONS)
+    model = model_cls(_num_inputs(), NUM_ACTIONS)
+    target = model_cls(_num_inputs(), NUM_ACTIONS)
     model.replay_buffer = buffer_cls(50, kappa=0.6, beta=0.4, epsilon=1e-6)
     rng = np.random.default_rng(0)
     for frame in range(200):  # wraps around the buffer several times
         model.replay_buffer.push(
-            rng.normal(size=STATE_DIM).astype(np.float32),
+            rng.normal(size=LOSS_STATE_SHAPE).astype(np.float32),
             int(rng.integers(NUM_ACTIONS)),
             1.0,
-            rng.normal(size=STATE_DIM).astype(np.float32),
+            rng.normal(size=LOSS_STATE_SHAPE).astype(np.float32),
             frame % 20 == 19,
         )
         if len(model.replay_buffer) > model.batch_size:
@@ -382,5 +390,7 @@ def run_buffer_tests(buffer_cls):
     return _run("test_", False, buffer_cls)
 
 
-def run_loss_tests(model_cls, buffer_cls, double=False):
+def run_loss_tests(model_cls, buffer_cls, double=False, state_shape=(STATE_DIM,)):
+    global LOSS_STATE_SHAPE
+    LOSS_STATE_SHAPE = state_shape
     return _run("test_loss_", True, model_cls, buffer_cls, double)
