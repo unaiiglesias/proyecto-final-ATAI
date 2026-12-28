@@ -257,8 +257,8 @@ COLUMNS = [
 ]
 
 
-def format_row(cells):
-    widths = [10, 5, 16, 10, 6, 9, 11, 14, 5]
+def format_row(cells, name_width=10):
+    widths = [name_width, 5, 16, 10, 6, 9, 11, 14, 5]
     return "  ".join(
         f"{c!s:<{w}}" if i == 0 else f"{c!s:>{w}}"
         for i, (c, w) in enumerate(zip(cells, widths))
@@ -269,7 +269,13 @@ def plot(data, exp_dir):
     """Left: training curves (mean ± std over seeds). Right: test score of every seed."""
     fig, (ax_curve, ax_test) = plt.subplots(1, 2, figsize=(14, 5))
 
+    # Each noisy variant is drawn with the colour of its epsilon-greedy version and a dashed line
+    colors = {}
     for variant, runs in data.items():
+        base = variant.removeprefix("noisy-")
+        color = colors.setdefault(base, f"C{len(colors)}")
+        linestyle = "--" if variant.startswith("noisy-") else "-"
+
         # Episodes end at different frames in every seed, so to average the seeds we first read each
         # seed's smoothed curve at the same 200 frames (np.interp), then average those.
         grid = np.linspace(0, runs[0]["frames"], 200)
@@ -281,11 +287,11 @@ def plot(data, exp_dir):
                 np.interp(grid, frames, smooth(returns), left=np.nan)
             )  # nan before the 1st episode ends
         mean, std = np.nanmean(curves, axis=0), np.nanstd(curves, axis=0)
-        ax_curve.plot(grid, mean, label=variant)
-        ax_curve.fill_between(grid, mean - std, mean + std, alpha=0.12)
+        ax_curve.plot(grid, mean, label=variant, color=color, linestyle=linestyle)
+        ax_curve.fill_between(grid, mean - std, mean + std, alpha=0.12, facecolor=color)
 
         test_scores = [np.mean(r["test_returns"]) for r in runs]
-        ax_test.scatter([variant] * len(runs), test_scores, alpha=0.6)
+        ax_test.scatter([variant] * len(runs), test_scores, alpha=0.6, color=color)
 
     fig.suptitle(exp_dir.name)
     ax_curve.set(
@@ -293,11 +299,14 @@ def plot(data, exp_dir):
         xlabel="frame",
         ylabel="return",
     )
-    ax_curve.legend()
+    many = len(data) > 6  # With the noisy variants: 2 legend columns and slanted names so they fit
+    ax_curve.legend(ncol=2 if many else 1)
     ax_test.set(
         title=f"Test score ({TEST_EPISODES} episodes, epsilon = 0), one dot per seed",
         ylabel="return",
     )
+    if many:
+        plt.setp(ax_test.get_xticklabels(), rotation=30, ha="right")
     fig.tight_layout()
     fig.savefig(exp_dir / "comparison.png", dpi=100)
 
@@ -318,9 +327,10 @@ def cmd_report(args, exp_dir):
     threshold = next(iter(data.values()))[0]["reward_threshold"]
     solved_text = "no reward threshold" if threshold is None else f"solved = return >= {threshold}"
     lines = [f"{exp_dir.name}  ({solved_text})", ""]
-    lines += [format_row([name for name, _ in COLUMNS])]
+    name_width = max(10, *(len(variant) for variant in data))  # noisy-* names are longer
+    lines += [format_row([name for name, _ in COLUMNS], name_width)]
     lines += [
-        format_row(summarize(variant, runs, threshold))
+        format_row(summarize(variant, runs, threshold), name_width)
         for variant, runs in data.items()
     ]
     lines += [""] + [f"{name:>16}: {meaning}" for name, meaning in COLUMNS[1:]]
