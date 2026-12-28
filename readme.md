@@ -29,6 +29,7 @@ Si mueves o renombras la carpeta del proyecto, repite el paso 2.
 | Lanzar todas las variantes, 10 semillas | `uv run python src/benchmark/benchmark.py run` |
 | Lanzar solo algunas | `uv run python src/benchmark/benchmark.py run baseline rainbow` |
 | Regenerar la tabla y la gráfica | `uv run python src/benchmark/benchmark.py report` |
+| Una gráfica por variante noisy (cada semilla, junto a su versión ε-greedy) | `uv run python src/benchmark/plot_noisy.py` |
 
 Cada ejecución se guarda en `results/<entorno>_<frames>frames/<variante>/seed_N.json` en cuanto termina, y las ya guardadas no se repiten (salvo con `--force`), así que se puede interrumpir y relanzar. La tabla y la gráfica quedan en `comparison.txt` y `comparison.png` en la misma carpeta. Opciones: `--env` (por defecto `CartPole-v1`), `--seeds`, `--frames` (por defecto 25000), `--jobs`, `--force`.
 
